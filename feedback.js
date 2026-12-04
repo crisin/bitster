@@ -20,7 +20,9 @@ const DATA_PATH =
   process.env.FEEDBACK_PATH || path.join(__dirname, "data", "feedback.json");
 
 const TYPES = ["bug", "idea"];
+const STATUSES = ["open", "done", "declined"];
 const MAX_ENTRIES = 500;
+const MAX_AREA = 24;
 const MAX_TITLE = 80;
 const MIN_TITLE = 3;
 const MAX_BODY = 500;
@@ -43,9 +45,11 @@ function validateSubmission(raw) {
   if (body.length > MAX_BODY) return "Body too long";
   const author = typeof raw.author === "string" ? raw.author.trim() : "";
   if (author.length > MAX_AUTHOR) return "Name too long";
+  const area = typeof raw.area === "string" ? raw.area.trim() : "";
+  if (area.length > MAX_AREA) return "Area too long";
   if (typeof raw.voterId !== "string" || raw.voterId.length > 64)
     return "Missing voter id";
-  return { type: raw.type, title, body, author, voterId: raw.voterId };
+  return { type: raw.type, title, body, author, area, voterId: raw.voterId };
 }
 
 /** Append an entry; the author's own vote is included from the start */
@@ -59,10 +63,32 @@ function applySubmission(entries, submission, id, now) {
       title: submission.title,
       body: submission.body,
       author: submission.author,
+      area: submission.area,
+      status: "open",
+      // Who may delete it later — never echoed, like the voter list
+      ownerId: submission.voterId,
       createdAt: now,
       voters: [submission.voterId],
     },
   ];
+}
+
+/** Owner takes their entry back; null = no such entry or not the owner */
+function applyDelete(entries, id, voterId) {
+  const entry = entries.find((e) => e.id === id);
+  // Legacy entries (pre-ownerId) belong to nobody and stay
+  if (!entry || !entry.ownerId || entry.ownerId !== voterId) return null;
+  return entries.filter((e) => e.id !== id);
+}
+
+/** Board curation (done/declined); null = unknown entry or status */
+function applyStatus(entries, id, status) {
+  if (!STATUSES.includes(status)) return null;
+  const at = entries.findIndex((e) => e.id === id);
+  if (at === -1) return null;
+  const next = [...entries];
+  next[at] = { ...next[at], status };
+  return next;
 }
 
 /** Toggle one voter on one entry; null when the entry doesn't exist */
@@ -87,9 +113,12 @@ function publicView(entries, voterId) {
       title: e.title,
       body: e.body,
       author: e.author,
+      area: e.area ?? "",
+      status: e.status ?? "open",
       createdAt: e.createdAt,
       votes: e.voters.length,
       mine: voterId ? e.voters.includes(voterId) : false,
+      own: voterId !== "" && e.ownerId === voterId,
     }))
     .sort((a, b) => b.votes - a.votes || b.createdAt - a.createdAt);
 }
@@ -212,6 +241,57 @@ function handle(req, res, url) {
     return true;
   }
 
+  if (req.method === "POST" && url.pathname === "/api/feedback/delete") {
+    readBody(req, (raw) => {
+      if (
+        typeof raw !== "object" ||
+        raw === null ||
+        typeof raw.id !== "string" ||
+        typeof raw.voterId !== "string" ||
+        raw.voterId.length > 64
+      ) {
+        json(res, 400, { error: "Invalid delete" });
+        return;
+      }
+      const next = applyDelete(entries, raw.id, raw.voterId);
+      if (!next) {
+        json(res, 403, { error: "Not yours to delete" });
+        return;
+      }
+      entries = next;
+      saveSoon();
+      json(res, 200, { entries: publicView(entries, raw.voterId) });
+    });
+    return true;
+  }
+
+  // Curation from outside the app (no admin accounts in the app):
+  //   curl -X POST .../api/feedback/status -d '{"id":"…","status":"done","key":"…"}'
+  // Requires FEEDBACK_ADMIN_KEY to be set on the server; off otherwise.
+  if (req.method === "POST" && url.pathname === "/api/feedback/status") {
+    readBody(req, (raw) => {
+      const adminKey = process.env.FEEDBACK_ADMIN_KEY;
+      if (
+        !adminKey ||
+        typeof raw !== "object" ||
+        raw === null ||
+        raw.key !== adminKey
+      ) {
+        json(res, 403, { error: "Admins only" });
+        return;
+      }
+      const next = applyStatus(entries, raw.id, raw.status);
+      if (!next) {
+        json(res, 404, { error: "Unknown entry or status" });
+        return;
+      }
+      entries = next;
+      saveSoon();
+      json(res, 200, { entries: publicView(entries, "") });
+    });
+    return true;
+  }
+
   if (req.method === "POST" && url.pathname === "/api/feedback/vote") {
     readBody(req, (raw) => {
       if (
@@ -247,6 +327,8 @@ module.exports = {
   // Pure parts, exported for the tests
   validateSubmission,
   applySubmission,
+  applyDelete,
+  applyStatus,
   toggleVote,
   publicView,
   MAX_ENTRIES,

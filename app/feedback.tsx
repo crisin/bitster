@@ -3,6 +3,7 @@ import { Chip } from "@/components/ui/Chip";
 import { Input } from "@/components/ui/Input";
 import { Pressable } from "@/components/ui/Pressable";
 import {
+  deleteFeedback,
   fetchFeedback,
   submitFeedback,
   voteFeedback,
@@ -16,6 +17,18 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 type Filter = "all" | "bug" | "idea";
+type Tab = "open" | "done";
+
+/** Where in the app it happened — mirrors the game's phases, not the files */
+const AREAS = [
+  "Lobby",
+  "Playing",
+  "bitster",
+  "Reveal",
+  "Daily Dive",
+  "Themes",
+  "Other",
+] as const;
 
 /**
  * The public feedback board: bugs and ideas from everyone, votes decide what
@@ -26,12 +39,14 @@ export default function FeedbackScreen() {
   const [entries, setEntries] = useState<FeedbackEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
+  const [tab, setTab] = useState<Tab>("open");
 
   const [composing, setComposing] = useState(false);
   const [type, setType] = useState<"bug" | "idea">("idea");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [author, setAuthor] = useState("");
+  const [area, setArea] = useState("");
   const [sending, setSending] = useState(false);
 
   const load = useCallback(() => {
@@ -53,10 +68,12 @@ export default function FeedbackScreen() {
         title: title.trim(),
         body: body.trim(),
         author: author.trim(),
+        area,
       });
       setEntries(next);
       setTitle("");
       setBody("");
+      setArea("");
       setComposing(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sending failed");
@@ -73,8 +90,19 @@ export default function FeedbackScreen() {
     }
   };
 
-  const shown =
-    entries?.filter((e) => filter === "all" || e.type === filter) ?? [];
+  const handleDelete = async (id: string) => {
+    try {
+      setEntries(await deleteFeedback(id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Delete failed");
+    }
+  };
+
+  const open = entries?.filter((e) => e.status === "open") ?? [];
+  const closed = entries?.filter((e) => e.status !== "open") ?? [];
+  const shown = (tab === "open" ? open : closed).filter(
+    (e) => filter === "all" || e.type === filter,
+  );
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -141,6 +169,16 @@ export default function FeedbackScreen() {
               onChangeText={setAuthor}
               maxLength={24}
             />
+            <View style={styles.chipRow}>
+              {AREAS.map((a) => (
+                <Chip
+                  key={a}
+                  label={a}
+                  selected={area === a}
+                  onPress={() => setArea(area === a ? "" : a)}
+                />
+              ))}
+            </View>
             <View style={styles.composerButtons}>
               <Button
                 title="Cancel"
@@ -161,15 +199,31 @@ export default function FeedbackScreen() {
 
         {error && <Text style={styles.error}>⚠ {error}</Text>}
 
-        <View style={styles.chipRow}>
-          {(["all", "idea", "bug"] as const).map((f) => (
+        <View style={styles.filterRow}>
+          <View style={styles.chipRow}>
+            {(["all", "idea", "bug"] as const).map((f) => (
+              <Chip
+                key={f}
+                label={
+                  f === "all" ? "All" : f === "idea" ? "💡 Ideas" : "🐛 Bugs"
+                }
+                selected={filter === f}
+                onPress={() => setFilter(f)}
+              />
+            ))}
+          </View>
+          <View style={styles.chipRow}>
             <Chip
-              key={f}
-              label={f === "all" ? "All" : f === "idea" ? "💡 Ideas" : "🐛 Bugs"}
-              selected={filter === f}
-              onPress={() => setFilter(f)}
+              label={`Open · ${open.length}`}
+              selected={tab === "open"}
+              onPress={() => setTab("open")}
             />
-          ))}
+            <Chip
+              label={`Done · ${closed.length}`}
+              selected={tab === "done"}
+              onPress={() => setTab("done")}
+            />
+          </View>
         </View>
 
         {entries === null && !error && (
@@ -203,14 +257,28 @@ export default function FeedbackScreen() {
               <Text style={styles.entryTitle}>
                 {entry.type === "bug" ? "🐛 " : "💡 "}
                 {entry.title}
+                {entry.status === "done" && " ✅"}
+                {entry.status === "declined" && " 🚫"}
               </Text>
               {entry.body ? (
                 <Text style={styles.entryText}>{entry.body}</Text>
               ) : null}
-              <Text style={styles.entryMeta}>
-                {entry.author || "anonymous"} ·{" "}
-                {new Date(entry.createdAt).toLocaleDateString()}
-              </Text>
+              <View style={styles.metaRow}>
+                <Text style={styles.entryMeta}>
+                  {entry.area ? `${entry.area} · ` : ""}
+                  {entry.author || "anonymous"} ·{" "}
+                  {new Date(entry.createdAt).toLocaleDateString()}
+                </Text>
+                {entry.own && (
+                  <Pressable
+                    onPress={() => handleDelete(entry.id)}
+                    label={`Delete your entry "${entry.title}"`}
+                    style={styles.deleteBtn}
+                  >
+                    <Text style={styles.deleteText}>🗑 delete</Text>
+                  </Pressable>
+                )}
+              </View>
             </View>
           </View>
         ))}
@@ -343,6 +411,24 @@ const useStyles = createThemedStyles((COLORS) =>
       fontSize: FONT.size.xs,
       color: COLORS.textSecondary,
       opacity: 0.7,
+    },
+    filterRow: {
+      gap: SPACE.sm,
+    },
+    metaRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: SPACE.sm,
+    },
+    deleteBtn: {
+      minHeight: 28,
+      justifyContent: "center",
+    },
+    deleteText: {
+      fontSize: FONT.size.xs,
+      color: COLORS.error,
+      opacity: 0.8,
     },
   }),
 );

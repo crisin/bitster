@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, Animated, Platform } from "react-native";
 import { useGameStore } from "@/game/store";
 import { GuessVerdict } from "@/components/game/GuessVerdict";
 import { RevealCard } from "@/components/game/RevealCard";
+import { SaveTrackButton } from "@/components/game/SaveTrackButton";
 import { AllPlayerTimelines } from "@/components/game/AllPlayerTimelines";
 import { createThemedStyles } from "@/theme/themedStyles";
 import { DISPLAY_FONT, SPACE } from "@/utils/constants";
@@ -83,6 +84,8 @@ export function RevealView() {
         song={lastResult.song}
         timedOut={lastResult.timedOut}
       />
+
+      <SaveTrackButton trackId={lastResult.song.id} />
 
       <GuessVerdict who={guesser?.name} />
 

@@ -118,6 +118,11 @@ export interface StreamingLibrary {
    * playlists that can change under you.
    */
   buildRandomPool?(opts: RandomPoolOptions): Promise<Track[]>;
+  /**
+   * Optional: put a track into the signed-in user's own library ("liked
+   * songs"), so a banger from the game is findable again after the party.
+   */
+  saveTrack?(trackId: string): Promise<void>;
 }
 
 export interface StreamingProvider {

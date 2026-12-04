@@ -1,4 +1,5 @@
 import { RevealCard } from "@/components/game/RevealCard";
+import { SaveTrackButton } from "@/components/game/SaveTrackButton";
 import { Timeline } from "@/components/game/Timeline";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
@@ -286,6 +287,7 @@ export default function DailyScreen() {
             correct={state.lastResult.correct}
             song={state.lastResult.song}
           />
+          <SaveTrackButton trackId={state.lastResult.song.id} />
           <Button
             title={
               state.index + 1 >= state.songs.length ? "Finish" : "Next song"

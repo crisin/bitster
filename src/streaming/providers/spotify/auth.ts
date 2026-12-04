@@ -14,6 +14,8 @@ const SCOPES = [
   // Diagnostics: /me only returns product (Premium?) and email with these
   "user-read-private",
   "user-read-email",
+  // The reveal's "save this banger" button (PUT /me/tracks)
+  "user-library-modify",
 ];
 
 /** Sorted, joined scope string — changes whenever SCOPES is updated */

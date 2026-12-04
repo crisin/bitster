@@ -13,10 +13,16 @@ export interface FeedbackEntry {
   title: string;
   body: string;
   author: string;
+  /** Where in the app it belongs ("Lobby", "Daily Dive", …), free-form */
+  area: string;
+  /** Board curation — "done"/"declined" move entries to the Done tab */
+  status: "open" | "done" | "declined";
   createdAt: number;
   votes: number;
   /** This device already voted for it */
   mine: boolean;
+  /** This device posted it (and may delete it) */
+  own: boolean;
 }
 
 /**
@@ -59,6 +65,7 @@ export async function submitFeedback(input: {
   title: string;
   body: string;
   author: string;
+  area: string;
 }): Promise<FeedbackEntry[]> {
   const voterId = await getOrCreateDeviceIdentity();
   return request("/api/feedback", {
@@ -71,6 +78,15 @@ export async function submitFeedback(input: {
 export async function voteFeedback(id: string): Promise<FeedbackEntry[]> {
   const voterId = await getOrCreateDeviceIdentity();
   return request("/api/feedback/vote", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, voterId }),
+  });
+}
+
+export async function deleteFeedback(id: string): Promise<FeedbackEntry[]> {
+  const voterId = await getOrCreateDeviceIdentity();
+  return request("/api/feedback/delete", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id, voterId }),

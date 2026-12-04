@@ -165,4 +165,26 @@ export const spotifyLibrary: StreamingLibrary = {
       imageUrl,
     };
   },
+
+  async saveTrack(trackId: string): Promise<void> {
+    // "Liked Songs" — the one place every Spotify account has. Idempotent:
+    // saving an already-saved track is a 200 and changes nothing.
+    const res = await fetchWithAuth(`${API}/me/tracks?ids=${trackId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: [trackId] }),
+    });
+    if (!res.ok) {
+      // 403 likely means the user-library-modify scope is missing on an old
+      // login (or the endpoint got dev-mode-restricted like others in the Feb
+      // 2026 migration) — the caller shows this as a friendly toast.
+      throw new StreamingFetchError(
+        res.status === 403
+          ? "Spotify says no — try disconnecting and reconnecting Spotify"
+          : `Save failed: ${res.status}`,
+        res.status === 429 || res.status >= 500,
+        res.status,
+      );
+    }
+  },
 };
