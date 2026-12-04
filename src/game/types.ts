@@ -180,12 +180,54 @@ export const DEFAULT_SETTINGS: GameSettings = {
  * whether the game counts towards the all-time stats — a demo round with mock
  * songs must not, a random-library game must.
  */
-export type SongSource = "playlist" | "random" | "demo";
+export type SongSource = "playlist" | "random" | "pot" | "demo";
 
 /** Bounds for a random pool — it lives in the host's snapshot, so it is capped */
 export const MIN_RANDOM_POOL = 10;
 export const MAX_RANDOM_POOL = 120;
 export const DEFAULT_RANDOM_POOL = 60;
+
+// -- Playlist pot --
+// Every player can throw their own playlists into a shared pot; the game then
+// draws from the mix. Contributions are resolved on the CONTRIBUTOR's device
+// (since Feb 2026 Spotify only serves playlist contents to their owner) and
+// travel to the host as plain track lists over a validated P2P action.
+//
+// FAIRNESS: a contributor has seen their own tracks — title, artist and year —
+// so their contribution is an answer sheet. Defused in src/p2p/host.ts:
+//   1. The host never picks a song for a player's round that this player
+//      contributed (fallback: when ONLY own songs are left, one is picked so
+//      the game can go on, but the guess then earns no tokens).
+//   2. A player can never bitster-buzz a song they contributed themselves.
+// The pot itself (full tracks) lives only in the host's Room and is never
+// broadcast — peers only ever see per-player counts and labels (PotSummary).
+
+/** One player's pile in the pot — full tracks, host-side only */
+export interface PotContribution {
+  playerId: string;
+  /** Snapshot — shown in summaries even after the player leaves */
+  playerName: string;
+  /** Playlist names (or "🎲 Surprise Mix") this pile was filled from */
+  labels: string[];
+  tracks: Song[];
+}
+
+/** What peers get to see about the pot: counts and labels, never tracks */
+export interface PotSummary {
+  playerId: string;
+  playerName: string;
+  count: number;
+  labels: string[];
+}
+
+/** Wire + storage bounds: the pot rides in the host's snapshot */
+export const MAX_POT_TRACKS_PER_PLAYER = 200;
+/** The mixed game pool is capped too — a pot game must still end someday */
+export const MAX_POT_TOTAL = 400;
+export const MAX_POT_LABEL_LENGTH = 100;
+export const MAX_POT_LABELS_PER_PLAYER = 16;
+/** More contributors than any room could hold is not a pot */
+export const MAX_POT_CONTRIBUTORS = 32;
 
 export interface Room {
   code: string;
@@ -213,6 +255,13 @@ export interface Room {
   playlistTrackCount: number;
   playedIndices: number[];
   songSource: SongSource;
+  /**
+   * The shared playlist pot — one pile per contributing player, full tracks.
+   * Host-side only: buildGameState() reduces it to PotSummary[], because the
+   * tracks are the answers. Survives startGame so the host can keep checking
+   * who contributed the current song (fairness rules above).
+   */
+  pot: PotContribution[];
   /**
    * Append-only log of the rounds played so far. Host-side only — it holds the
    * REAL year of every song, including ones that were skipped or timed out and
@@ -454,6 +503,16 @@ export interface GameState {
   /** Share link for the playlist — null for a random mix or the demo game */
   playlistUrl: string | null;
   playlistTrackCount: number;
+  /**
+   * Pot summaries — counts and labels only, never tracks (they ARE the
+   * answers). Empty unless somebody contributed.
+   */
+  pot: PotSummary[];
+  /**
+   * Where the songs come from — peers need it to show the right lobby UI
+   * (the pot panel). null = an older host that doesn't send it.
+   */
+  songSource: SongSource | null;
   guessResult: GuessResult | null;
   /**
    * The host's clock (epoch ms) when this state was built. Peers derive their

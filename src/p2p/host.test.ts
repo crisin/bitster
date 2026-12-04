@@ -12,8 +12,10 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
 }));
 
+import { createRoom } from "@/game/logic";
 import { useGameStore } from "@/game/store";
-import { DEFAULT_RULES } from "@/game/types";
+import type { Player, Room, Song } from "@/game/types";
+import { DEFAULT_RULES, EMPTY_STATS } from "@/game/types";
 import { registerProvider } from "@/streaming/registry";
 import { useStreamingStore } from "@/streaming/store";
 import type { Track } from "@/streaming/types";
@@ -2216,6 +2218,257 @@ describe("HostSession — reload recovery", () => {
     expect(
       lastBroadcastState().players.find((p) => p.id === "peer-3"),
     ).toBeDefined();
+    session.destroy();
+  });
+});
+
+// -- Playlist pot --
+
+function potSong(id: string, year = 1999): Song {
+  return {
+    id,
+    uri: `spotify:track:${id}`,
+    name: `Song ${id}`,
+    artist: `Artist ${id}`,
+    year,
+  };
+}
+
+/** Lobby with Bob joined, pot mode on, and the given piles contributed */
+async function potLobby(
+  session: HostSession,
+  hostTracks: Song[],
+  peerTracks: Song[],
+): Promise<void> {
+  await session.handleAction({ type: "join", payload: { name: "Bob" } }, "peer-2");
+  await session.handleAction({ type: "use-pot" }, "host-1");
+  if (hostTracks.length > 0) {
+    await session.handleAction(
+      { type: "contribute-pot", payload: { label: "Host Mix", tracks: hostTracks } },
+      "host-1",
+    );
+  }
+  if (peerTracks.length > 0) {
+    await session.handleAction(
+      { type: "contribute-pot", payload: { label: "Bob Mix", tracks: peerTracks } },
+      "peer-2",
+    );
+  }
+}
+
+describe("HostSession — playlist pot", () => {
+  it("broadcasts contributions as counts and labels, never tracks", async () => {
+    const session = makeSession();
+    await potLobby(session, [potSong("h1")], [potSong("p1"), potSong("p2")]);
+
+    const state = lastBroadcastState();
+    expect(state.songSource).toBe("pot");
+    expect(state.pot).toEqual([
+      { playerId: "host-1", playerName: "Alice", count: 1, labels: ["Host Mix"] },
+      { playerId: "peer-2", playerName: "Bob", count: 2, labels: ["Bob Mix"] },
+    ]);
+    // The tracks ARE the answers — they must never appear in a broadcast
+    expect(JSON.stringify(state)).not.toContain("Song p1");
+    session.destroy();
+  });
+
+  it("refuses contributions once the game is running", async () => {
+    const session = makeSession();
+    await potLobby(session, [], [potSong("p1"), potSong("p2")]);
+    await session.handleAction(
+      { type: "start-game", payload: { playlistUrl: "" } },
+      "host-1",
+    );
+
+    await session.handleAction(
+      { type: "contribute-pot", payload: { label: "Late", tracks: [potSong("late")] } },
+      "peer-2",
+    );
+    const error = sent.filter((m) => m.action.type === "error").pop();
+    expect(error?.target).toBe("peer-2");
+    expect(lastBroadcastState().pot.find((c) => c.playerId === "peer-2")?.count).toBe(2);
+    session.destroy();
+  });
+
+  it("clear-pot removes only the sender's own pile", async () => {
+    const session = makeSession();
+    await potLobby(session, [potSong("h1")], [potSong("p1")]);
+    await session.handleAction({ type: "clear-pot" }, "peer-2");
+
+    const state = lastBroadcastState();
+    expect(state.pot.map((c) => c.playerId)).toEqual(["host-1"]);
+    session.destroy();
+  });
+
+  it("only the host can switch the room to pot mode", async () => {
+    const session = makeSession();
+    await session.handleAction({ type: "join", payload: { name: "Bob" } }, "peer-2");
+    await session.handleAction({ type: "use-pot" }, "peer-2");
+    expect(lastBroadcastState().songSource).not.toBe("pot");
+    session.destroy();
+  });
+
+  it("refuses to start on an empty pot", async () => {
+    const session = makeSession();
+    await potLobby(session, [], []);
+    await session.handleAction(
+      { type: "start-game", payload: { playlistUrl: "" } },
+      "host-1",
+    );
+    expect(useP2PStore.getState().lastError).toMatch(/pot is empty/i);
+    expect(lastBroadcastState().phase).toBe("lobby");
+    session.destroy();
+  });
+
+  it("never opens a round with a song from the active player's own pile", async () => {
+    const session = makeSession();
+    // Host (active first) contributed h1 — the first song MUST be Bob's p1.
+    // Different decades, or the 35% decade cap would evict one of the two.
+    await potLobby(session, [potSong("h1", 1975)], [potSong("p1", 1999)]);
+    await session.handleAction(
+      { type: "start-game", payload: { playlistUrl: "" } },
+      "host-1",
+    );
+
+    const state = lastBroadcastState();
+    expect(state.phase).toBe("playing");
+    expect(state.currentSongUri).toBe("spotify:track:p1");
+    session.destroy();
+  });
+
+  it("withholds the guess reward when only an own song was left to play", async () => {
+    const session = makeSession();
+    await potLobby(session, [potSong("own")], []);
+    await session.handleAction(
+      { type: "start-game", payload: { playlistUrl: "" } },
+      "host-1",
+    );
+    expect(lastBroadcastState().currentSongUri).toBe("spotify:track:own");
+
+    // A correct guess on your own contribution earns NOTHING
+    await session.handleAction(
+      { type: "guess-song", payload: { title: "Song own", artist: "Artist own" } },
+      "host-1",
+    );
+    await session.handleAction(
+      { type: "place-song", payload: { position: 0 } },
+      "host-1",
+    );
+
+    const state = lastBroadcastState();
+    expect(state.phase).toBe("reveal");
+    expect(state.guessResult?.titleCorrect).toBe(true);
+    const host = state.players.find((p) => p.id === "host-1");
+    expect(host?.tokens).toBe(DEFAULT_RULES.tokens.start);
+    session.destroy();
+  });
+
+  it("pays the guess reward as usual for somebody else's song", async () => {
+    const session = makeSession();
+    await potLobby(session, [], [potSong("p1")]);
+    await session.handleAction(
+      { type: "start-game", payload: { playlistUrl: "" } },
+      "host-1",
+    );
+    expect(lastBroadcastState().currentSongUri).toBe("spotify:track:p1");
+
+    await session.handleAction(
+      { type: "guess-song", payload: { title: "Song p1", artist: "Artist p1" } },
+      "host-1",
+    );
+    await session.handleAction(
+      { type: "place-song", payload: { position: 0 } },
+      "host-1",
+    );
+
+    const host = lastBroadcastState().players.find((p) => p.id === "host-1");
+    expect(host?.tokens).toBe(DEFAULT_RULES.tokens.start + 1);
+    session.destroy();
+  });
+
+  it("a lobby leaver takes their pot pile with them", async () => {
+    const session = makeSession();
+    await potLobby(session, [potSong("h1")], [potSong("p1")]);
+    session.handlePeerDisconnected("peer-2");
+
+    const state = lastBroadcastState();
+    expect(state.pot.map((c) => c.playerId)).toEqual(["host-1"]);
+    session.destroy();
+  });
+
+  it("refuses a bitster-buzz on a song the buzzer contributed", async () => {
+    const disputed = potSong("mine", 1985);
+    const base = createRoom("TEST01", "host-1", "Alice");
+    const extra = (id: string, name: string): Player => ({
+      id,
+      name,
+      score: 0,
+      timeline: [],
+      tokens: 2,
+      failedSongs: [],
+      isLocal: false,
+      penalties: 0,
+      stats: { ...EMPTY_STATS },
+      connected: true,
+      disconnectedUntil: null,
+    });
+    const room: Room = {
+      ...base,
+      players: [
+        // Active player with the disputed card tentatively placed (3 cards ->
+        // the window is open)
+        {
+          ...base.players[0],
+          timeline: [potSong("t1", 1970), disputed, potSong("t2", 1990)],
+        },
+        extra("peer-2", "Bob"),
+        extra("peer-3", "Cara"),
+      ],
+      phase: "bitster-window",
+      currentSong: disputed,
+      songSource: "pot",
+      pot: [
+        { playerId: "peer-2", playerName: "Bob", labels: ["Bob Mix"], tracks: [disputed] },
+      ],
+    };
+    sent = [];
+    const session = HostSession.restore(
+      (action, target) => sent.push({ action, target }),
+      {
+        v: 1,
+        roomCode: "TEST01",
+        hostId: "host-1",
+        savedAt: Date.now(),
+        room,
+        pendingResult: { correct: false, song: disputed },
+        pendingGuessResult: null,
+        pendingGuessBy: null,
+        pendingBuzzPosition: null,
+        pendingPosition: 1,
+        pendingGuessText: null,
+        gameStartedAt: Date.now(),
+        roundStartedAt: Date.now(),
+        roundRecorded: false,
+        recapSent: false,
+        pendingTokens: [],
+        pendingRerolls: [],
+      },
+      { roomCode: "TEST01", hostId: "host-1" },
+    );
+    expect(session).not.toBeNull();
+    if (!session) return;
+
+    // Bob threw the song in — his buzz is refused with a wagging finger
+    await session.handleAction({ type: "bitster-buzz" }, "peer-2");
+    const refusal = sent.filter((m) => m.action.type === "error").pop();
+    expect(refusal?.target).toBe("peer-2");
+    expect(
+      refusal?.action.type === "error" ? refusal.action.payload.message : "",
+    ).toMatch(/your own tune/i);
+
+    // Cara didn't contribute it — her buzz goes through
+    await session.handleAction({ type: "bitster-buzz" }, "peer-3");
+    expect(lastBroadcastState().buzzerId).toBe("peer-3");
     session.destroy();
   });
 });

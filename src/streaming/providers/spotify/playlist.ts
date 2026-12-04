@@ -37,8 +37,55 @@ async function findOwnPlaylist(
   }
 }
 
+/** Spotify's hard maximum for a single page of playlist items */
+const PAGE_SIZE = 50;
+
 export const spotifyLibrary: StreamingLibrary = {
   buildRandomPool,
+
+  /**
+   * Bulk-resolve one playlist for the pot. Pages through /items until `max`
+   * usable tracks are collected or the playlist ends. Only works for playlists
+   * the signed-in account owns or collaborates on — exactly the constraint the
+   * pot is built around (everyone resolves their OWN playlists).
+   */
+  async fetchPlaylistTracks(
+    playlistId: string,
+    max: number,
+    signal?: AbortSignal,
+  ): Promise<Track[]> {
+    const out: Track[] = [];
+    const seen = new Set<string>();
+    for (
+      let offset = 0;
+      out.length < max && !signal?.aborted;
+      offset += PAGE_SIZE
+    ) {
+      const res = await fetchWithAuth(
+        `${API}/playlists/${playlistId}/items?fields=${PLAYLIST_ITEMS_FIELDS}` +
+          `&market=from_token&offset=${offset}&limit=${PAGE_SIZE}`,
+      );
+      if (!res.ok) {
+        throw new StreamingFetchError(
+          `Fetch playlist page at ${offset} failed: ${res.status}`,
+          res.status === 429 || res.status >= 500,
+          res.status,
+        );
+      }
+      const data = (await res.json()) as { items?: SpotifyPlaylistItem[] };
+      const items = data.items ?? [];
+      for (const item of items) {
+        if (out.length >= max) break;
+        const track = trackFromItem(item);
+        if (track && !seen.has(track.id)) {
+          seen.add(track.id);
+          out.push(track);
+        }
+      }
+      if (items.length < PAGE_SIZE) break; // playlist ended
+    }
+    return out;
+  },
 
   async getTrackAtIndex(playlistId: string, index: number): Promise<Track | null> {
     // `market` decides whether Spotify relinks region-locked tracks and whether

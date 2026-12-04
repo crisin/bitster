@@ -118,6 +118,17 @@ export interface StreamingLibrary {
    * playlists that can change under you.
    */
   buildRandomPool?(opts: RandomPoolOptions): Promise<Track[]>;
+  /**
+   * Optional: resolve up to `max` playable tracks of ONE playlist in bulk.
+   * Powers the playlist pot: every player resolves their own playlists locally
+   * (since Feb 2026 the provider only serves contents to their owner) and
+   * ships the result to the host as plain tracks.
+   */
+  fetchPlaylistTracks?(
+    playlistId: string,
+    max: number,
+    signal?: AbortSignal,
+  ): Promise<Track[]>;
 }
 
 export interface StreamingProvider {

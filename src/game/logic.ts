@@ -14,6 +14,7 @@ import type {
   Song,
 } from "./types";
 import { maskSecrets } from "@/schema/song";
+import { potSummaries } from "./pot";
 import {
   DEFAULT_RULES,
   DEFAULT_SETTINGS,
@@ -78,6 +79,7 @@ export function createRoom(
     playlistTrackCount: 0,
     playedIndices: [],
     songSource: "demo",
+    pot: [],
     rounds: [],
   };
 }
@@ -225,9 +227,14 @@ export function removePlayer(room: Room, playerId: string): Room {
   };
 }
 
-export function pickRandomSong(room: Room): { room: Room; song: Song } | null {
+export function pickRandomSong(
+  room: Room,
+  /** Fairness filter (pot games): skip songs the active player contributed */
+  exclude?: (song: Song) => boolean,
+): { room: Room; song: Song } | null {
   const available = room.playlist.filter(
-    (s) => !room.playedSongs.some((ps) => ps.id === s.id),
+    (s) =>
+      !room.playedSongs.some((ps) => ps.id === s.id) && !(exclude?.(s) ?? false),
   );
   if (available.length === 0) return null;
 
@@ -1003,6 +1010,9 @@ export function buildGameState(room: Room, meta: GameStateMeta): GameState {
     playlistImageUrl: room.playlistImageUrl,
     playlistUrl: room.playlistUrl,
     playlistTrackCount: room.playlistTrackCount,
+    // Counts and labels only — the pot's tracks are the answers
+    pot: potSummaries(room.pot),
+    songSource: room.songSource,
     guessResult: null,
     hostNow: meta.hostNow,
     stateVersion: meta.stateVersion,

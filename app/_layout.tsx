@@ -3,6 +3,7 @@ import { DevLogButton } from "@/components/ui/DevLogButton";
 import { useGameStore } from "@/game/store";
 import { accountIdentity } from "@/history/identity";
 import { useHistoryStore } from "@/history/store";
+import { dispatch } from "@/p2p/connection";
 import { useP2PStore } from "@/p2p/store";
 import { initSpotify } from "@/streaming/providers/spotify";
 import { useStreamingStore } from "@/streaming/store";
@@ -81,6 +82,9 @@ export default function RootLayout() {
         history: useHistoryStore,
         theme: useThemeStore,
         logs: log.getEntries,
+        // Actions too — e2e checks drive the lobby (e.g. pot contributions)
+        // without a Spotify account behind them
+        dispatch,
       };
     }
     return () => {
