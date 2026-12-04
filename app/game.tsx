@@ -45,6 +45,8 @@ export default function GameScreen() {
 
   const phase = useGameStore((s) => s.phase);
   const players = useGameStore((s) => s.players);
+  const currentPlayerId = useGameStore((s) => s.currentPlayerId);
+  const skipRules = useGameStore((s) => s.settings.rules.skip);
   const lastResult = useGameStore((s) => s.lastResult);
   const buzzerId = useGameStore((s) => s.buzzerId);
   const currentSongId = useGameStore((s) => s.currentSongId);
@@ -63,6 +65,7 @@ export default function GameScreen() {
     actingId,
     controlsBuzzer,
     buzzActingId,
+    currentPlayer,
   } = useCurrentPlayer();
 
   const [playlistUrl, setPlaylistUrl] = useState("");
@@ -156,6 +159,16 @@ export default function GameScreen() {
     setSelectedGap(null);
   }, [phase]);
 
+  // Brief hold after every phase switch: the action buttons swap in place,
+  // so the second tap of an accidental double-tap would otherwise fire the
+  // NEXT screen's action (place → reveal → next round in one mash).
+  const [phaseSettled, setPhaseSettled] = useState(true);
+  useEffect(() => {
+    setPhaseSettled(false);
+    const timer = setTimeout(() => setPhaseSettled(true), 700);
+    return () => clearTimeout(timer);
+  }, [phase]);
+
   // A fresh song (next round or reroll) starts with a blank guess
   useEffect(() => {
     setGuessDraft(EMPTY_GUESS_DRAFT);
@@ -240,6 +253,25 @@ export default function GameScreen() {
   const handleNextRound = useCallback(() => {
     dispatch({ type: "next-round" });
   }, []);
+
+  const handleSkipSong = useCallback(() => {
+    if (actingId == null) return;
+    dispatch({ type: "skip-song" }, { as: actingId });
+    haptics.tap();
+  }, [actingId]);
+
+  // Who the next round belongs to — players are in seat order, same as the
+  // host's advanceTurn walks them
+  const nextPlayerName = React.useMemo(() => {
+    if (players.length === 0 || currentPlayerId == null) return null;
+    const index = players.findIndex((p) => p.id === currentPlayerId);
+    if (index === -1) return null;
+    return players[(index + 1) % players.length]?.name ?? null;
+  }, [players, currentPlayerId]);
+
+  const actingTokens = actsForCurrent ? (currentPlayer?.tokens ?? 0) : 0;
+  const canReroll =
+    skipRules.enabled && actsForCurrent && actingTokens >= skipRules.cost;
 
   const handleReveal = useCallback(() => {
     dispatch({ type: "reveal-song" });
@@ -414,20 +446,48 @@ export default function GameScreen() {
           </>
         )}
 
-        {phase === "playing" && actsForCurrent && selectedGap !== null && (
-          <Button
-            title="Place Here"
-            onPress={handleConfirmPlacement}
-            cooldownMs={1500}
-            label="Confirm song placement"
-          />
+        {/* The reroll lives HERE, away from the guess form — it kept getting
+            fat-fingered while typing a guess */}
+        {phase === "playing" && actsForCurrent && (
+          <View style={styles.playActions}>
+            {canReroll && (
+              <Button
+                title={
+                  skipRules.cost === 0 ? "🎲 Reroll" : `🎲 Reroll −${skipRules.cost}★`
+                }
+                onPress={handleSkipSong}
+                variant="ghost"
+                compact
+                cooldownMs={2000}
+                disabled={!phaseSettled}
+                label={
+                  skipRules.cost === 0
+                    ? "Reroll this song, free in this mode"
+                    : `Reroll this song, costs ${skipRules.cost} star tokens`
+                }
+              />
+            )}
+            {selectedGap !== null && (
+              <Button
+                title="Place Here"
+                big
+                onPress={handleConfirmPlacement}
+                cooldownMs={1500}
+                disabled={!phaseSettled}
+                style={styles.flex1}
+                label="Confirm song placement"
+              />
+            )}
+          </View>
         )}
 
         {phase === "bitster-window" && controlsBuzzer && buzzGap !== null && (
           <Button
             title="Place Here"
+            big
             onPress={handleConfirmBuzzPlacement}
             cooldownMs={1500}
+            disabled={!phaseSettled}
             label="Confirm buzz placement"
           />
         )}
@@ -439,18 +499,28 @@ export default function GameScreen() {
           (isMyTurn || isHost) && (
             <Button
               title="Reveal →"
+              big
               onPress={handleReveal}
               cooldownMs={1500}
+              disabled={!phaseSettled}
               label="Reveal the song year"
             />
           )}
 
         {phase === "reveal" && (isMyTurn || isHost) && (
           <Button
-            title="Next Round →"
+            title={
+              nextPlayerName ? `Next Round → ${nextPlayerName}` : "Next Round →"
+            }
+            big
             onPress={handleNextRound}
             cooldownMs={1500}
-            label="Start next round"
+            disabled={!phaseSettled}
+            label={
+              nextPlayerName
+                ? `Start next round — ${nextPlayerName} is up`
+                : "Start next round"
+            }
           />
         )}
 
@@ -582,6 +652,12 @@ const useStyles = createThemedStyles((COLORS) =>
     },
     finishedButtons: {
       flexDirection: "row",
+      gap: SPACE.md,
+    },
+    playActions: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
       gap: SPACE.md,
     },
     startHint: {

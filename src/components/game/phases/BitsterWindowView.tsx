@@ -3,7 +3,6 @@ import { BuzzerButton } from "@/components/game/BuzzerButton";
 import { CountdownPill } from "@/components/game/CountdownPill";
 import { NowPlaying } from "@/components/game/NowPlaying";
 import { PlayedSongs } from "@/components/game/PlayedSongs";
-import { GuessVerdict } from "@/components/game/GuessVerdict";
 import { Stage } from "@/components/game/Stage";
 import { Timeline } from "@/components/game/Timeline";
 import { Button } from "@/components/ui/Button";
@@ -106,9 +105,8 @@ export function BitsterWindowView({
 
   return (
     <View style={styles.container}>
-      {/* Guess feedback for the active player('s device) — the year verdict
-          would hint challengers, so nobody else sees it until the reveal */}
-      {actsForCurrent && <GuessVerdict stage="pending" />}
+      {/* Deliberately NO guess feedback here — any verdict on any screen
+          before the reveal tells the table whether to buzz */}
 
       {/* The mystery card sits in the active player's timeline, year hidden */}
       <Stage title={stageTitle} hot={actsForCurrent}>

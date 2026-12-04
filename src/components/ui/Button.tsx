@@ -20,6 +20,8 @@ interface ButtonProps {
   loading?: boolean;
   /** Compact height (40px instead of 52px) */
   compact?: boolean;
+  /** Hero height (64px, bigger text) — the one gameplay action of the moment */
+  big?: boolean;
   /** Accessible label override (defaults to title) */
   label?: string;
   /** Ignore further presses for this long after a press (accidental double-taps) */
@@ -49,6 +51,7 @@ export function Button({
   disabled = false,
   loading = false,
   compact = false,
+  big = false,
   label,
   cooldownMs = 0,
   style,
@@ -88,6 +91,7 @@ export function Button({
       style={[
         styles.button,
         compact && styles.compact,
+        big && styles.big,
         { backgroundColor: colors.bg },
         colors.border != null && { borderWidth: 1, borderColor: colors.border },
         glow,
@@ -97,7 +101,9 @@ export function Button({
       {loading ? (
         <ActivityIndicator color={colors.text} size="small" />
       ) : (
-        <Text style={[styles.text, { color: colors.text }]}>{title}</Text>
+        <Text style={[styles.text, big && styles.bigText, { color: colors.text }]}>
+          {title}
+        </Text>
       )}
     </Pressable>
   );
@@ -117,6 +123,17 @@ const useStyles = createThemedStyles(() =>
       height: 40,
       minHeight: 40,
       paddingHorizontal: SPACE.lg,
+    },
+    big: {
+      height: 64,
+      minHeight: 64,
+      paddingHorizontal: SPACE["3xl"],
+      borderRadius: RADIUS.lg,
+    },
+    bigText: {
+      fontSize: FONT.size.xl,
+      fontWeight: FONT.weight.bold,
+      letterSpacing: 0.5,
     },
     text: {
       fontSize: FONT.size.lg,

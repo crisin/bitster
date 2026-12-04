@@ -1100,7 +1100,7 @@ describe("HostSession — round log and recap", () => {
     session.destroy();
   });
 
-  it("broadcasts the typed guess text at the reveal, never during the window", async () => {
+  it("broadcasts the guess only at the reveal — the window carries nothing", async () => {
     const session = makeSession();
     await startDemoGameWith(session, [
       { id: "peer-2", name: "Bob" },
@@ -1116,12 +1116,11 @@ describe("HostSession — round log and recap", () => {
       "host-1",
     );
 
-    // bitster-window: the verdict travels, the text would hand out the answer
+    // bitster-window: NO guess info at all — even a bare "✓ Year" on a phone
+    // that the whole table can see tells challengers whether to buzz
     const windowState = lastBroadcastState();
     expect(windowState.phase).toBe("bitster-window");
-    expect(windowState.guessResult).not.toBeNull();
-    expect(windowState.guessResult?.title).toBeUndefined();
-    expect(windowState.guessResult?.artist).toBeUndefined();
+    expect(windowState.guessResult).toBeNull();
 
     await session.handleAction({ type: "reveal-song" }, "host-1");
     const revealState = lastBroadcastState();
@@ -1771,6 +1770,108 @@ describe("HostSession — game modes", () => {
  * A provider that answers every track request from one function. Enough for
  * the host: it only ever asks for a track at an index and for playlist meta.
  */
+describe("HostSession — rewards reach the broadcast", () => {
+  /** Deterministic 4-round script: host steals Bob's 4th song via buzz */
+  function registerScriptedTracks(): void {
+    const tracks: Track[] = [
+      { id: "s1", uri: "spotify:track:s1", name: "A", artist: "AA", year: 2000 },
+      { id: "s2", uri: "spotify:track:s2", name: "B", artist: "BB", year: 1990 },
+      { id: "s3", uri: "spotify:track:s3", name: "C", artist: "CC", year: 1980 },
+      { id: "s4", uri: "spotify:track:s4", name: "D", artist: "DD", year: 2010 },
+    ];
+    let call = 0;
+    registerTrackProvider(() => tracks[call++] ?? null);
+  }
+
+  it("pays the guess reward into the reveal broadcast's token counts", async () => {
+    registerFixedTrackProvider({
+      id: "t1",
+      uri: "spotify:track:t1",
+      name: "Blue Monday",
+      artist: "New Order",
+      year: 1983,
+    });
+    const session = makeSession();
+    await startPlaylistGame(session);
+
+    await session.handleAction(
+      {
+        type: "guess-song",
+        payload: { title: "Blue Monday", artist: "New Order", year: 1983 },
+      },
+      "host-1",
+    );
+    await session.handleAction(
+      { type: "place-song", payload: { position: 0 } },
+      "host-1",
+    );
+
+    const state = lastBroadcastState();
+    expect(state.phase).toBe("reveal");
+    // 2 start + 1 song (title+artist) + 1 exact year
+    expect(state.players.find((p) => p.id === "host-1")?.tokens).toBe(4);
+    session.destroy();
+  });
+
+  it("credits a won challenge: card, score and timeline move to the buzzer", async () => {
+    registerScriptedTracks();
+    const session = makeSession();
+    await startPlaylistGame(session);
+
+    // R1 host: 2000 at 0 — first card, no window
+    await session.handleAction(
+      { type: "place-song", payload: { position: 0 } },
+      "host-1",
+    );
+    await session.handleAction({ type: "next-round" }, "host-1");
+    // R2 Bob: 1990 at 0 — first card
+    await session.handleAction(
+      { type: "place-song", payload: { position: 0 } },
+      "peer-2",
+    );
+    await session.handleAction({ type: "next-round" }, "host-1");
+    // R3 host: 1980 at 0 — correct, no challengers with cards? window opens,
+    // Bob passes it through
+    await session.handleAction(
+      { type: "place-song", payload: { position: 0 } },
+      "host-1",
+    );
+    if (lastBroadcastState().phase === "bitster-window") {
+      await session.handleAction({ type: "bitster-pass" }, "peer-2");
+    }
+    await session.handleAction({ type: "next-round" }, "host-1");
+
+    // R4 Bob: 2010 placed at 0 (before 1990) — wrong. Host buzzes and
+    // counter-places at gap 1 (after 1990) — right. Steal.
+    await session.handleAction(
+      { type: "place-song", payload: { position: 0 } },
+      "peer-2",
+    );
+    expect(lastBroadcastState().phase).toBe("bitster-window");
+    await session.handleAction({ type: "bitster-buzz" }, "host-1");
+    await session.handleAction(
+      { type: "buzz-place", payload: { position: 1 } },
+      "host-1",
+    );
+
+    const state = lastBroadcastState();
+    expect(state.phase).toBe("reveal");
+    expect(state.lastResult?.awardedTo).toBe("host-1");
+    // Host: 2 own cards + the stolen one — score AND timeline must say 3
+    expect(state.timelines["host-1"]?.map((s) => s.id)).toEqual([
+      "s3",
+      "s1",
+      "s4",
+    ]);
+    expect(state.players.find((p) => p.id === "host-1")?.score).toBe(3);
+    expect(state.players.find((p) => p.id === "host-1")?.tokens).toBe(1);
+    // Bob: the disputed card is gone again
+    expect(state.timelines["peer-2"]?.map((s) => s.id)).toEqual(["s2"]);
+    expect(state.players.find((p) => p.id === "peer-2")?.score).toBe(1);
+    session.destroy();
+  });
+});
+
 function registerTrackProvider(next: () => Track | null): void {
   registerProvider({
     id: "spotify",

@@ -84,7 +84,7 @@ export function RevealView() {
         timedOut={lastResult.timedOut}
       />
 
-      <GuessVerdict stage="settled" who={guesser?.name} />
+      <GuessVerdict who={guesser?.name} />
 
       <AllPlayerTimelines />
     </View>

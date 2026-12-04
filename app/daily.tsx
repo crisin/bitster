@@ -1,6 +1,7 @@
 import { RevealCard } from "@/components/game/RevealCard";
 import { Timeline } from "@/components/game/Timeline";
 import { Button } from "@/components/ui/Button";
+import { Chip } from "@/components/ui/Chip";
 import { Pressable } from "@/components/ui/Pressable";
 import {
   createDaily,
@@ -28,6 +29,15 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 const storageKey = (dateKey: string) => `dailyDive:result:${dateKey}`;
+const RANDOM_START_KEY = "dailyDive:randomStart";
+
+/** Same aim as the multiplayer setting: land mid-song, leave 45s to listen */
+function randomStartMs(durationMs: number | undefined): number | undefined {
+  if (durationMs === undefined || durationMs < 60_000) return undefined;
+  const max = Math.min(durationMs * 0.6, durationMs - 45_000);
+  if (max <= 0) return undefined;
+  return Math.floor(Math.random() * max);
+}
 
 type Screen = "loading" | "playing" | "done" | "error";
 
@@ -48,6 +58,21 @@ export default function DailyScreen() {
   /** True for a rerun after today's official result is already in */
   const practiceRef = useRef(false);
   const playedUriRef = useRef<string | null>(null);
+  const [randomStart, setRandomStart] = useState(false);
+
+  useEffect(() => {
+    AsyncStorage.getItem(RANDOM_START_KEY).then(
+      (v) => setRandomStart(v === "1"),
+      () => {},
+    );
+  }, []);
+
+  const toggleRandomStart = useCallback(() => {
+    setRandomStart((v) => {
+      AsyncStorage.setItem(RANDOM_START_KEY, v ? "0" : "1").catch(() => {});
+      return !v;
+    });
+  }, []);
 
   const today = dailyKey();
 
@@ -115,7 +140,8 @@ export default function DailyScreen() {
     playedUriRef.current = song.uri;
     const { activeProviderId } = useStreamingStore.getState();
     const provider = activeProviderId ? getProvider(activeProviderId) : null;
-    provider?.player.play(song.uri).then(
+    const positionMs = randomStart ? randomStartMs(song.durationMs) : undefined;
+    provider?.player.play(song.uri, positionMs).then(
       () => setPlaybackError(null),
       (err) => {
         log.warn("daily", `Playback failed: ${err}`);
@@ -124,7 +150,7 @@ export default function DailyScreen() {
         );
       },
     );
-  }, [phase, song]);
+  }, [phase, song, randomStart]);
 
   useEffect(() => {
     return () => {
@@ -201,6 +227,11 @@ export default function DailyScreen() {
           <Text style={styles.backText}>←</Text>
         </Pressable>
         <Text style={styles.title}>🌊 DAILY DIVE</Text>
+        <Chip
+          label="🎲 mid-song"
+          selected={randomStart}
+          onPress={toggleRandomStart}
+        />
         <Text style={styles.date}>{today}</Text>
       </View>
 

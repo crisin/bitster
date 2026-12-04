@@ -9,12 +9,21 @@ const API = "https://api.spotify.com/v1/me/player";
 const NO_DEVICE_MSG =
   "No Spotify device found. Open the Spotify app, play any song briefly, then try again.";
 
-async function requestPlay(trackUri: string, deviceId: string | null): Promise<Response> {
+async function requestPlay(
+  trackUri: string,
+  deviceId: string | null,
+  positionMs?: number,
+): Promise<Response> {
   const params = deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : "";
   return fetchWithAuth(`${API}/play${params}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ uris: [trackUri] }),
+    body: JSON.stringify({
+      uris: [trackUri],
+      ...(positionMs !== undefined && positionMs > 0
+        ? { position_ms: Math.floor(positionMs) }
+        : {}),
+    }),
   });
 }
 
@@ -30,9 +39,9 @@ function pickFallbackDevice(devices: StreamingDevice[]): StreamingDevice | null 
 }
 
 export const spotifyPlayer: StreamingPlayer = {
-  async play(trackUri: string): Promise<void> {
+  async play(trackUri: string, positionMs?: number): Promise<void> {
     const device = useStreamingStore.getState().activeDevice;
-    let res = await requestPlay(trackUri, device?.id ?? null);
+    let res = await requestPlay(trackUri, device?.id ?? null, positionMs);
 
     // 404 = no active device (Spotify Connect targets vanish after a few
     // minutes of inactivity). Re-discover, transfer, and retry once.
@@ -45,7 +54,7 @@ export const spotifyPlayer: StreamingPlayer = {
       }
       await spotifyPlayer.setDevice(fallback.id);
       log.info("spotify", `Transferred playback to ${fallback.name}, retrying`);
-      res = await requestPlay(trackUri, fallback.id);
+      res = await requestPlay(trackUri, fallback.id, positionMs);
     }
 
     if (!res.ok && res.status !== 204) {

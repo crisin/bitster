@@ -6,15 +6,12 @@ import { PlayedSongs } from "@/components/game/PlayedSongs";
 import { Stage } from "@/components/game/Stage";
 import { Timeline } from "@/components/game/Timeline";
 import { TurnBanner } from "@/components/game/TurnBanner";
-import { Button } from "@/components/ui/Button";
 import { useGameStore } from "@/game/store";
 import { useCurrentPlayer } from "@/hooks/useCurrentPlayer";
-import { haptics } from "@/hooks/useHaptics";
-import { dispatch } from "@/p2p/connection";
 import { useStreamingStore } from "@/streaming/store";
 import { createThemedStyles } from "@/theme/themedStyles";
 import { FONT, SPACE } from "@/utils/constants";
-import React, { useCallback } from "react";
+import React from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 interface PlayingViewProps {
@@ -37,21 +34,11 @@ export function PlayingView({
   const currentPlayerId = useGameStore((s) => s.currentPlayerId);
   const timelines = useGameStore((s) => s.timelines);
   const placeDeadline = useGameStore((s) => s.placeDeadline);
-  const rules = useGameStore((s) => s.settings.rules);
   const playbackError = useStreamingStore((s) => s.playbackError);
   const { isMyTurn, currentPlayer, actsForCurrent, actingId } =
     useCurrentPlayer();
   const { width: windowWidth } = useWindowDimensions();
   const isWide = windowWidth >= 900;
-  // Tokens of whoever is placing — with pass-and-play that can be a local
-  // player on this device, not "me"
-  const actingTokens = actsForCurrent ? (currentPlayer?.tokens ?? 0) : 0;
-
-  const handleSkipSong = useCallback(() => {
-    if (actingId == null) return;
-    dispatch({ type: "skip-song" }, { as: actingId });
-    haptics.tap();
-  }, [actingId]);
 
   // The stage always shows the ACTIVE player's timeline — that's what
   // everyone needs to see to follow the round (and plan a bitster!)
@@ -84,6 +71,8 @@ export function PlayingView({
     </Stage>
   );
 
+  // The reroll moved to the bottom bar — right under the guess inputs it
+  // kept getting fat-fingered mid-typing
   const guessPanel = actsForCurrent && (
     <View style={styles.guessPanel}>
       <GuessForm
@@ -91,24 +80,6 @@ export function PlayingView({
         draft={guessDraft}
         onDraftChange={onGuessDraftChange}
       />
-      {/* The reroll can be off entirely, or free — both are real modes */}
-      {rules.skip.enabled && actingTokens >= rules.skip.cost && (
-        <Button
-          title={
-            rules.skip.cost === 0
-              ? "🎲 Reroll (free)"
-              : `🎲 Reroll (costs ${rules.skip.cost}★)`
-          }
-          onPress={handleSkipSong}
-          variant="ghost"
-          cooldownMs={2000}
-          label={
-            rules.skip.cost === 0
-              ? "Reroll this song, free in this mode"
-              : `Reroll this song, costs ${rules.skip.cost} star tokens`
-          }
-        />
-      )}
     </View>
   );
 

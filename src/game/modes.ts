@@ -189,5 +189,8 @@ export function describeRules(settings: GameSettings): string[] {
   if (r.placement.timerSeconds !== null) {
     parts.push(`⚡ place within ${r.placement.timerSeconds}s`);
   }
+  if (settings.randomStartPoint) {
+    parts.push("🎲 random start point");
+  }
   return parts;
 }

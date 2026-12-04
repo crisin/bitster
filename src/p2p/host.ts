@@ -1100,17 +1100,13 @@ export class HostSession {
   broadcastState(lastResult?: PlacementResult): void {
     const state = logic.buildGameState(this.room, this.nextStateMeta());
     if (lastResult) state.lastResult = lastResult;
-    // Include guess result during bitster-window and reveal phases. The TYPED
-    // text rides along only at the reveal — during the window it would hand
-    // the challengers the song (and with it the year).
-    if (
-      this.pendingGuessResult &&
-      (this.room.phase === "bitster-window" || this.room.phase === "reveal")
-    ) {
-      state.guessResult =
-        this.room.phase === "reveal" && this.pendingGuessText
-          ? { ...this.pendingGuessResult, ...this.pendingGuessText }
-          : this.pendingGuessResult;
+    // The guess verdict travels ONLY at the reveal. During the bitster window
+    // even the bare year-verdict is a tell: phones are visible at a party
+    // table, and "✓ Year" on the active player's screen reads as "don't buzz".
+    if (this.pendingGuessResult && this.room.phase === "reveal") {
+      state.guessResult = this.pendingGuessText
+        ? { ...this.pendingGuessResult, ...this.pendingGuessText }
+        : this.pendingGuessResult;
     }
 
     useGameStore.getState().applyGameState(state);
@@ -1726,7 +1722,7 @@ export class HostSession {
 
     if (!song) return false;
 
-    await this.playSongOnAllDevices(song.uri);
+    await this.playSongOnAllDevices(song);
     // Blitz mode: the countdown starts once the fresh song is rolling
     this.armPlaceTimer();
     // The single "a new round began" point — every path comes through here
@@ -1738,8 +1734,30 @@ export class HostSession {
     return true;
   }
 
-  private async playSongOnAllDevices(uri: string): Promise<void> {
-    this.send({ type: "play-song", payload: { uri } });
+  /**
+   * Random-start-point setting: a start offset for this song, or undefined
+   * for 0:00. Picked ONCE by the host so every device drops in at the same
+   * spot — different offsets would hand some players the intro.
+   */
+  private randomStartMs(song: Song): number | undefined {
+    if (!this.room.settings.randomStartPoint) return undefined;
+    const duration = song.durationMs;
+    // Too short to bother, or no duration to aim with
+    if (duration === undefined || duration < 60_000) return undefined;
+    // Land in the first 60%, but always leave at least 45s to listen to
+    const max = Math.min(duration * 0.6, duration - 45_000);
+    if (max <= 0) return undefined;
+    return Math.floor(Math.random() * max);
+  }
+
+  private async playSongOnAllDevices(song: Song): Promise<void> {
+    const uri = song.uri;
+    const positionMs = this.randomStartMs(song);
+    this.send({
+      type: "play-song",
+      payload:
+        positionMs !== undefined ? { uri, positionMs } : { uri },
+    });
 
     // Demo/mock songs have no real track behind them — a play request would
     // only earn a 400 from the provider. The demo game runs silently.
@@ -1750,7 +1768,7 @@ export class HostSession {
     if (provider) {
       useStreamingStore.getState().setPlaybackError(null);
       try {
-        await provider.player.play(uri);
+        await provider.player.play(uri, positionMs);
       } catch (err) {
         logger.error("p2p", `Host playback failed: ${err}`);
         useStreamingStore

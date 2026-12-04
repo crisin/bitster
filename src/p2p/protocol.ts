@@ -64,7 +64,7 @@ export type P2PAction =
   | { type: "skip-song" }
   | { type: "next-round" }
   | { type: "reveal-song" }
-  | { type: "play-song"; payload: { uri: string } }
+  | { type: "play-song"; payload: { uri: string; positionMs?: number } }
   | { type: "update-settings"; payload: Partial<GameSettings> }
   | { type: "rematch" }
   | { type: "game-recap"; payload: GameRecap }
@@ -290,7 +290,18 @@ function parseSettings(v: unknown): GameSettings | null {
     return null;
   const rules = parseRules(v.rules);
   if (!rules) return null;
-  return { winScore: v.winScore, maxPlayers: v.maxPlayers, rules };
+  // Newer than the first protocol — an older host simply doesn't send it
+  if (
+    v.randomStartPoint !== undefined &&
+    typeof v.randomStartPoint !== "boolean"
+  )
+    return null;
+  return {
+    winScore: v.winScore,
+    maxPlayers: v.maxPlayers,
+    rules,
+    randomStartPoint: v.randomStartPoint === true,
+  };
 }
 
 function parsePartialSettings(v: unknown): Partial<GameSettings> | null {
@@ -308,6 +319,10 @@ function parsePartialSettings(v: unknown): Partial<GameSettings> | null {
     const rules = parseRules(v.rules);
     if (!rules) return null;
     out.rules = rules;
+  }
+  if ("randomStartPoint" in v) {
+    if (typeof v.randomStartPoint !== "boolean") return null;
+    out.randomStartPoint = v.randomStartPoint;
   }
   return out;
 }
@@ -1013,9 +1028,18 @@ export function validateAction(data: unknown): P2PAction | null {
     case "reveal-song":
       return { type: "reveal-song" };
 
-    case "play-song":
+    case "play-song": {
       if (!isObject(p) || !isNonEmptyString(p.uri)) return null;
-      return { type: "play-song", payload: { uri: p.uri } };
+      // Bounded: 24h in ms — anything bigger is garbage, not a start point
+      if (
+        p.positionMs !== undefined &&
+        (!isNonNegativeInt(p.positionMs) || p.positionMs > 86_400_000)
+      )
+        return null;
+      const payload: { uri: string; positionMs?: number } = { uri: p.uri };
+      if (p.positionMs !== undefined) payload.positionMs = p.positionMs;
+      return { type: "play-song", payload };
+    }
 
     case "update-settings": {
       const settings = parsePartialSettings(p);

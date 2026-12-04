@@ -1,9 +1,10 @@
-import React, { useCallback } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { View, Text, ScrollView, StyleSheet } from "react-native";
 import type { Song } from "@/game/types";
+import { Pressable } from "@/components/ui/Pressable";
 import { TimelineCard } from "./TimelineCard";
 import { TimelineGap } from "./TimelineGap";
-import { FONT, SPACE } from "@/utils/constants";
+import { FONT, RADIUS, SPACE } from "@/utils/constants";
 import { createThemedStyles } from "@/theme/themedStyles";
 
 interface TimelineProps {
@@ -45,6 +46,25 @@ export function Timeline({
     [interactive, onGapSelect],
   );
 
+  // Scroll chevrons once the row overflows — on desktop there is no obvious
+  // way to drag a horizontal list, and long timelines were effectively stuck
+  const scrollRef = useRef<ScrollView>(null);
+  const [scrollX, setScrollX] = useState(0);
+  const [contentW, setContentW] = useState(0);
+  const [viewW, setViewW] = useState(0);
+  const overflows = contentW > viewW + 8;
+  const scrollBy = useCallback(
+    (dir: -1 | 1) => {
+      const step = Math.max(200, viewW * 0.7);
+      const target = Math.max(
+        0,
+        Math.min(contentW - viewW, scrollX + dir * step),
+      );
+      scrollRef.current?.scrollTo({ x: target, animated: true });
+    },
+    [contentW, viewW, scrollX],
+  );
+
   if (cards.length === 0 && interactive) {
     return (
       <View style={styles.emptyContainer}>
@@ -68,11 +88,17 @@ export function Timeline({
   }
 
   return (
+    <View style={styles.wrap}>
     <ScrollView
+      ref={scrollRef}
       horizontal
       showsHorizontalScrollIndicator={false}
       style={styles.scroll}
       contentContainerStyle={styles.row}
+      onScroll={(e) => setScrollX(e.nativeEvent.contentOffset.x)}
+      scrollEventThrottle={32}
+      onContentSizeChange={(w) => setContentW(w)}
+      onLayout={(e) => setViewW(e.nativeEvent.layout.width)}
     >
       {interactive && (
         <TimelineGap
@@ -114,13 +140,61 @@ export function Timeline({
         );
       })}
     </ScrollView>
+
+    {overflows && scrollX > 8 && (
+      <Pressable
+        onPress={() => scrollBy(-1)}
+        label="Scroll timeline left"
+        style={[styles.chevron, styles.chevronLeft]}
+      >
+        <Text style={styles.chevronText}>‹</Text>
+      </Pressable>
+    )}
+    {overflows && scrollX < contentW - viewW - 8 && (
+      <Pressable
+        onPress={() => scrollBy(1)}
+        label="Scroll timeline right"
+        style={[styles.chevron, styles.chevronRight]}
+      >
+        <Text style={styles.chevronText}>›</Text>
+      </Pressable>
+    )}
+    </View>
   );
 }
 
 const useStyles = createThemedStyles((COLORS) => StyleSheet.create({
+  wrap: {
+    width: "100%",
+  },
   scroll: {
     width: "100%",
     flexGrow: 0,
+  },
+  chevron: {
+    position: "absolute",
+    top: "50%",
+    marginTop: -22,
+    width: 36,
+    height: 44,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.bgElevated,
+    alignItems: "center",
+    justifyContent: "center",
+    opacity: 0.92,
+  },
+  chevronLeft: {
+    left: 2,
+  },
+  chevronRight: {
+    right: 2,
+  },
+  chevronText: {
+    fontSize: FONT.size["2xl"],
+    lineHeight: 28,
+    color: COLORS.textPrimary,
   },
   row: {
     flexDirection: "row",

@@ -155,6 +155,32 @@ export function GameSettings({ readOnly = false }: GameSettingsProps) {
           </Row>
 
           <Row
+            label="Start point"
+            hint="Random = the song drops in somewhere in the middle. No more intro-sniping."
+          >
+            <Chip
+              label="From the top"
+              selected={!settings.randomStartPoint}
+              onPress={() =>
+                dispatch({
+                  type: "update-settings",
+                  payload: { randomStartPoint: false },
+                })
+              }
+            />
+            <Chip
+              label="🎲 Random"
+              selected={settings.randomStartPoint}
+              onPress={() =>
+                dispatch({
+                  type: "update-settings",
+                  payload: { randomStartPoint: true },
+                })
+              }
+            />
+          </Row>
+
+          <Row
             label="Difficulty — a guess counts when you get"
             hint="What the +1★ costs you in knowledge. Placing the card is unaffected."
           >

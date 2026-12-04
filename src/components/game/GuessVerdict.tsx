@@ -13,22 +13,16 @@ export function formatLength(seconds: number): string {
 }
 
 interface GuessVerdictProps {
-  /**
-   * "pending": the window — reward not paid yet, phrased as a promise.
-   * "settled": the reveal — the tokens just landed.
-   */
-  stage: "pending" | "settled";
   /** Prefix, e.g. the guesser's name on the reveal (everyone sees it there) */
   who?: string;
 }
 
 /**
- * The guess verdict banner, shared by the bitster window and the reveal.
- * One component so the reward ALWAYS comes from the live game rules —
- * the old inline banner still assumed "title AND artist", which lies under
- * every other difficulty setting.
+ * The guess verdict banner. Reveal-only by design: before the reveal NO
+ * guess info exists on any screen — phones are visible at a party table,
+ * and any verdict mark would tell challengers whether to buzz.
  */
-export function GuessVerdict({ stage, who }: GuessVerdictProps) {
+export function GuessVerdict({ who }: GuessVerdictProps) {
   const styles = useStyles();
   const guessResult = useGameStore((s) => s.guessResult);
   const rules = useGameStore((s) => s.settings.rules.guess);
@@ -50,12 +44,7 @@ export function GuessVerdict({ stage, who }: GuessVerdictProps) {
   if (guessResult.albumCorrect != null) {
     parts.push(guessResult.albumCorrect ? "✓ Album" : "✗ Album");
   }
-  const stars =
-    reward > 0
-      ? stage === "pending"
-        ? `  +${reward}★ at reveal`
-        : `  +${reward}★`
-      : "";
+  const stars = reward > 0 ? `  +${reward}★` : "";
 
   // The typed text arrives with the reveal broadcast (newer hosts). When it's
   // there, show WHAT was guessed, not just the verdict marks.

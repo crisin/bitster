@@ -62,14 +62,14 @@ export function AllPlayerTimelines({
                 )}
               </View>
               <View style={styles.railRight}>
-                {p.tokens > 0 && (
-                  <Text
-                    style={styles.tokens}
-                    accessibilityLabel={`${p.tokens} tokens`}
-                  >
-                    {"★".repeat(p.tokens)}
-                  </Text>
-                )}
+                {/* Explicit count — a row of ★ glyphs can't be read at a
+                    glance, which read as "my reward never arrived" */}
+                <Text
+                  style={[styles.tokens, p.tokens === 0 && styles.tokensEmpty]}
+                  accessibilityLabel={`${p.tokens} bitster tokens`}
+                >
+                  ★×{p.tokens}
+                </Text>
                 <Text style={styles.score}>
                   {p.score}
                   <Text style={styles.scoreMax}>/{winScore}</Text>
@@ -152,8 +152,12 @@ const useStyles = createThemedStyles((COLORS) =>
     },
     tokens: {
       fontSize: FONT.size.sm,
+      fontWeight: FONT.weight.bold,
       color: COLORS.warning,
       letterSpacing: 1,
+    },
+    tokensEmpty: {
+      opacity: 0.4,
     },
     score: {
       fontFamily: DISPLAY_FONT,

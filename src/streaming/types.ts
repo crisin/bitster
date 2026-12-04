@@ -91,7 +91,8 @@ export interface StreamingAuth {
 }
 
 export interface StreamingPlayer {
-  play(trackUri: string): Promise<void>;
+  /** positionMs: start inside the track (random-start-point setting) */
+  play(trackUri: string, positionMs?: number): Promise<void>;
   pause(): Promise<void>;
   getDevices(): Promise<StreamingDevice[]>;
   setDevice(deviceId: string): Promise<void>;

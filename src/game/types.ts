@@ -160,12 +160,19 @@ export interface GameSettings {
   winScore: number;
   maxPlayers: number;
   rules: GameRules;
+  /**
+   * Start playback somewhere inside the track instead of at 0:00 — kills the
+   * "I know this intro" shortcut. Deliberately OUTSIDE rules: it changes the
+   * listening, not the scoring, so it must not flip the mode picker to Custom.
+   */
+  randomStartPoint: boolean;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
   winScore: 10,
   maxPlayers: 8,
   rules: DEFAULT_RULES,
+  randomStartPoint: false,
 };
 
 /**

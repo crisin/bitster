@@ -104,7 +104,9 @@ export function handleHostMessage(action: P2PAction, ctx: PeerContext): void {
       const provider = providerId ? getProvider(providerId) : null;
       if (provider) {
         useStreamingStore.getState().setPlaybackError(null);
-        provider.player.play(action.payload.uri).catch((err) => {
+        provider.player
+          .play(action.payload.uri, action.payload.positionMs)
+          .catch((err) => {
           logger.error("p2p", `Peer playback failed: ${err}`);
           useStreamingStore
             .getState()
