@@ -12,6 +12,7 @@ import { FinishedView } from "@/components/game/phases/FinishedView";
 import { LobbyView } from "@/components/game/phases/LobbyView";
 import { PlayingView } from "@/components/game/phases/PlayingView";
 import { RevealView } from "@/components/game/phases/RevealView";
+import { TableModeView } from "@/components/game/TableMode";
 import { BottomBar } from "@/components/ui/BottomBar";
 import { Button } from "@/components/ui/Button";
 import { StatusDot } from "@/components/ui/StatusDot";
@@ -290,6 +291,16 @@ export default function GameScreen() {
 
   const code = params.code ?? "";
 
+  // Table mode: pass-and-play with 2+ local players turns the host device
+  // into a shared table — one zone per player on this device, each with its
+  // own buttons, instead of the single first-person view. Online peers keep
+  // the classic view on their own devices.
+  const localPlayerCount = players.filter((p) => p.isLocal).length;
+  const tableMode =
+    isHost &&
+    localPlayerCount >= 2 &&
+    (phase === "playing" || phase === "bitster-window" || phase === "reveal");
+
   // A playlist link that was entered but didn't check out blocks the start —
   // starting anyway would silently swap it for the demo list. An EMPTY link
   // is fine: that's a deliberate demo game (runs without music).
@@ -401,23 +412,45 @@ export default function GameScreen() {
           />
         )}
 
-        {phase === "playing" && (
-          <PlayingView
+        {tableMode ? (
+          <TableModeView
             selectedGap={selectedGap}
             onGapSelect={handleGapSelect}
             guessDraft={guessDraft}
             onGuessDraftChange={setGuessDraft}
-          />
-        )}
-
-        {phase === "bitster-window" && (
-          <BitsterWindowView
+            onConfirmPlacement={handleConfirmPlacement}
+            onSkipSong={handleSkipSong}
+            canReroll={canReroll}
+            skipCost={skipRules.cost}
             buzzGap={buzzGap}
             onBuzzGapSelect={handleBuzzGapSelect}
+            onConfirmBuzzPlacement={handleConfirmBuzzPlacement}
+            onReveal={handleReveal}
+            onNextRound={handleNextRound}
+            nextPlayerName={nextPlayerName}
+            actionsEnabled={phaseSettled}
           />
-        )}
+        ) : (
+          <>
+            {phase === "playing" && (
+              <PlayingView
+                selectedGap={selectedGap}
+                onGapSelect={handleGapSelect}
+                guessDraft={guessDraft}
+                onGuessDraftChange={setGuessDraft}
+              />
+            )}
 
-        {phase === "reveal" && <RevealView />}
+            {phase === "bitster-window" && (
+              <BitsterWindowView
+                buzzGap={buzzGap}
+                onBuzzGapSelect={handleBuzzGapSelect}
+              />
+            )}
+
+            {phase === "reveal" && <RevealView />}
+          </>
+        )}
 
         {phase === "finished" && <FinishedView />}
       </ScrollView>
@@ -452,7 +485,9 @@ export default function GameScreen() {
 
         {/* The reroll lives HERE, away from the guess form — it kept getting
             fat-fingered while typing a guess */}
-        {phase === "playing" && actsForCurrent && (
+        {/* In table mode the zones own every phase action — the bottom bar
+            would duplicate (and mis-attribute) them */}
+        {!tableMode && phase === "playing" && actsForCurrent && (
           <View style={styles.playActions}>
             {canReroll && (
               <Button
@@ -485,7 +520,7 @@ export default function GameScreen() {
           </View>
         )}
 
-        {phase === "bitster-window" && controlsBuzzer && buzzGap !== null && (
+        {!tableMode && phase === "bitster-window" && controlsBuzzer && buzzGap !== null && (
           <Button
             title="Place Here"
             big
@@ -498,7 +533,8 @@ export default function GameScreen() {
 
         {/* No reveal while a bitster challenge is running — the buzzer's
             countdown decides when the window closes */}
-        {phase === "bitster-window" &&
+        {!tableMode &&
+          phase === "bitster-window" &&
           buzzerId == null &&
           (isMyTurn || isHost) && (
             <Button
@@ -511,7 +547,7 @@ export default function GameScreen() {
             />
           )}
 
-        {phase === "reveal" && (isMyTurn || isHost) && (
+        {!tableMode && phase === "reveal" && (isMyTurn || isHost) && (
           <Button
             title={
               nextPlayerName ? `Next Round → ${nextPlayerName}` : "Next Round →"
