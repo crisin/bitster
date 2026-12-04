@@ -166,6 +166,23 @@ export const spotifyLibrary: StreamingLibrary = {
     };
   },
 
+  async getArtistGenres(artistId: string): Promise<string[]> {
+    // Fail-open like the is_playable filter: the Feb 2026 migration may have
+    // stripped `genres` for dev-mode apps (or the whole endpoint 403s with an
+    // empty body). An empty list skips the genre bonus question — it must
+    // never break a dive. Whether genres still arrive is measured in use.
+    try {
+      const res = await fetchWithAuth(`${API}/artists/${artistId}`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data.genres)
+        ? data.genres.filter((g: unknown): g is string => typeof g === "string")
+        : [];
+    } catch {
+      return [];
+    }
+  },
+
   async saveTrack(trackId: string): Promise<void> {
     // "Liked Songs" — the one place every Spotify account has. Idempotent:
     // saving an already-saved track is a 200 and changes nothing.

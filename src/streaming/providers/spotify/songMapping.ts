@@ -26,7 +26,7 @@ export interface SpotifyPlaylistItem {
     duration_ms?: number;
     explicit?: boolean;
     popularity?: number;
-    artists?: { name: string }[];
+    artists?: { id?: string; name: string }[];
     /** Absent on episodes — a playlist can legitimately contain podcasts */
     album?: {
       name?: string;
@@ -117,6 +117,10 @@ const SPOTIFY_SOURCE: SpotifySource = {
   year: {
     paths: ["album.release_date"],
     read: (t) => extractYear(t.album?.release_date),
+  },
+  artistId: {
+    paths: ["artists.id"],
+    read: (t) => t.artists?.[0]?.id || undefined,
   },
   imageUrl: {
     paths: ["album.images"],

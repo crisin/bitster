@@ -67,6 +67,12 @@ export const SONG_FIELDS = {
     min: 0,
     doc: "0 = masked by the host while the round is still being guessed",
   },
+  artistId: {
+    kind: "string",
+    required: false,
+    secret: "strip",
+    doc: "provider id of the primary artist — genre lookups only, never shown",
+  },
   imageUrl: {
     kind: "string",
     required: false,

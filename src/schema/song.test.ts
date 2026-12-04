@@ -16,6 +16,7 @@ const FULL: SongShape = {
   name: "Song",
   artist: "Artist",
   year: 1975,
+  artistId: "artist-1",
   imageUrl: "https://example.test/cover.jpg",
   durationMs: 210_000,
   explicit: true,
@@ -35,7 +36,10 @@ function spotifyItem(): SpotifyPlaylistItem {
       duration_ms: 210_000,
       explicit: true,
       popularity: 42,
-      artists: [{ name: "Artist" }, { name: "Guest" }],
+      artists: [
+        { id: "artist-1", name: "Artist" },
+        { id: "artist-2", name: "Guest" },
+      ],
       album: {
         name: "Album",
         release_date: "1975-10-31",
@@ -64,7 +68,7 @@ describe("song schema — the four places cannot drift apart", () => {
         }
       }
     }
-    expect(PLAYLIST_ITEMS_FIELDS).toContain("artists(name)");
+    expect(PLAYLIST_ITEMS_FIELDS).toContain("artists(name,id)");
     expect(PLAYLIST_ITEMS_FIELDS).toContain("is_playable");
     expect(PLAYLIST_ITEMS_FIELDS.startsWith("items(is_local,item(")).toBe(true);
   });

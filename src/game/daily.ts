@@ -50,13 +50,26 @@ export function seededShuffle<T>(items: T[], rand: () => number): T[] {
   return out;
 }
 
-export type DailyPhase = "playing" | "reveal" | "finished";
+export type DailyPhase = "playing" | "genre" | "reveal" | "finished";
+
+/** The four chips of a genre bonus question — exactly one of them is right */
+export interface DailyGenreQuestion {
+  options: string[];
+  correct: string;
+}
+
+export interface DailyGenreResult extends DailyGenreQuestion {
+  picked: string;
+  hit: boolean;
+}
 
 export interface DailyRound {
   song: Song;
   /** Gap the player chose */
   position: number;
   correct: boolean;
+  /** Bonus question — absent when no genre was known for the song */
+  genre?: DailyGenreResult;
 }
 
 export interface DailyState {
@@ -71,6 +84,8 @@ export interface DailyState {
   phase: DailyPhase;
   /** Verdict of the round being revealed — null outside the reveal */
   lastResult: DailyRound | null;
+  /** The pending bonus question — only set while phase is "genre" */
+  genreQuestion: DailyGenreQuestion | null;
 }
 
 export function createDaily(songs: Song[], dateKey: string): DailyState {
@@ -83,6 +98,7 @@ export function createDaily(songs: Song[], dateKey: string): DailyState {
     rounds: [],
     phase: "playing",
     lastResult: null,
+    genreQuestion: null,
   };
 }
 
@@ -92,9 +108,15 @@ export function currentDailySong(state: DailyState): Song | null {
 
 /**
  * Place the current song into the chosen gap. Right = the card stays on the
- * timeline, wrong = it is discarded. Either way the round moves to its reveal.
+ * timeline, wrong = it is discarded. With a known `genre` the round detours
+ * through the bonus question first; without one (fail-open: the provider sent
+ * nothing) it moves straight to its reveal.
  */
-export function placeDaily(state: DailyState, position: number): DailyState {
+export function placeDaily(
+  state: DailyState,
+  position: number,
+  genre?: string | null,
+): DailyState {
   if (state.phase !== "playing") throw new Error("Not placing right now");
   const song = state.songs[state.index];
   if (!song) throw new Error("No current song");
@@ -111,12 +133,45 @@ export function placeDaily(state: DailyState, position: number): DailyState {
       ]
     : state.timeline;
 
+  const question = genre ? buildGenreQuestion(genre, state.dateKey, song.id) : null;
+
   return {
     ...state,
     timeline,
     rounds: [...state.rounds, round],
-    phase: "reveal",
+    phase: question ? "genre" : "reveal",
     lastResult: round,
+    genreQuestion: question,
+  };
+}
+
+/**
+ * Answer the pending genre bonus question. The verdict lands on the round that
+ * was just placed, then the round moves on to its reveal.
+ */
+export function answerDailyGenre(state: DailyState, picked: string): DailyState {
+  if (state.phase !== "genre" || !state.genreQuestion)
+    throw new Error("No genre question pending");
+  const question = state.genreQuestion;
+  if (!question.options.includes(picked)) throw new Error("Not an option");
+
+  const result: DailyGenreResult = {
+    ...question,
+    picked,
+    hit: picked === question.correct,
+  };
+  const rounds = [...state.rounds];
+  const last = rounds[rounds.length - 1];
+  if (!last) throw new Error("No round to attach the genre verdict to");
+  const updated: DailyRound = { ...last, genre: result };
+  rounds[rounds.length - 1] = updated;
+
+  return {
+    ...state,
+    rounds,
+    phase: "reveal",
+    lastResult: updated,
+    genreQuestion: null,
   };
 }
 
@@ -133,16 +188,92 @@ export function nextDaily(state: DailyState): DailyState {
   };
 }
 
+/**
+ * Placements are worth one point each; a genre hit is a bonus point on top.
+ * `total` counts what was actually askable — songs without a known genre
+ * (fail-open) simply never enter the denominator.
+ */
 export function dailyScore(state: DailyState): { score: number; total: number } {
+  const placements = state.rounds.filter((r) => r.correct).length;
+  const genreHits = state.rounds.filter((r) => r.genre?.hit).length;
+  const genreAsked = state.rounds.filter((r) => r.genre).length;
   return {
-    score: state.rounds.filter((r) => r.correct).length,
-    total: state.songs.length,
+    score: placements + genreHits,
+    total: state.songs.length + genreAsked,
   };
 }
 
-/** Wordle-style result row: one square per round */
+/** Wordle-style result row: one square per round, a 🎸 for each genre hit */
 export function dailyGrid(state: DailyState): string {
-  return state.rounds.map((r) => (r.correct ? "🟩" : "🟥")).join("");
+  return state.rounds
+    .map((r) => (r.correct ? "🟩" : "🟥") + (r.genre?.hit ? "🎸" : ""))
+    .join("");
+}
+
+// -- Genre bonus question -----------------------------------------------------
+
+/**
+ * Curated distractor pool — everynoise/Spotify-style lowercase genre names,
+ * broad enough that three random picks feel plausible next to any real answer.
+ */
+export const GENRE_POOL: readonly string[] = [
+  "rock",
+  "classic rock",
+  "hard rock",
+  "punk",
+  "metal",
+  "grunge",
+  "britpop",
+  "indie rock",
+  "garage rock",
+  "new wave",
+  "synthpop",
+  "electropop",
+  "dance pop",
+  "pop",
+  "k-pop",
+  "latin pop",
+  "disco",
+  "funk",
+  "soul",
+  "r&b",
+  "hip hop",
+  "trap",
+  "reggae",
+  "reggaeton",
+  "house",
+  "techno",
+  "electronic",
+  "jazz",
+  "blues",
+  "country",
+  "folk",
+  "folk rock",
+  "singer-songwriter",
+  "schlager",
+];
+
+/**
+ * Four chips, one right. Deterministic per (day, song): the RNG is seeded from
+ * both, so every player — and every practice run — sees the same options for
+ * the same song on the same day, regardless of play order.
+ */
+export function buildGenreQuestion(
+  genre: string,
+  dateKey: string,
+  songId: string,
+): DailyGenreQuestion {
+  const correct = genre.trim().toLowerCase();
+  if (!correct) throw new Error("Empty genre");
+  const rand = mulberry32(daySeed(dateKey) ^ daySeed(songId));
+  const distractors = seededShuffle(
+    GENRE_POOL.filter((g) => g !== correct),
+    rand,
+  ).slice(0, 3);
+  return {
+    options: seededShuffle([correct, ...distractors], rand),
+    correct,
+  };
 }
 
 /** What a finished dive leaves behind for the "already played today" screen */
@@ -162,6 +293,38 @@ export function demoDailySongs(dateKey: string): Song[] {
   const rand = mulberry32(daySeed(dateKey));
   return seededShuffle(DEMO_POOL, rand).slice(0, DAILY_SONG_COUNT);
 }
+
+/**
+ * Fixed genres for the demo pool, so the bonus round is playable without any
+ * streaming account. Keyed by song id; unknown ids get no question (fail-open,
+ * same contract as a provider without genres).
+ */
+export function demoGenreFor(songId: string): string | null {
+  return DEMO_GENRES[songId] ?? null;
+}
+
+const DEMO_GENRES: Record<string, string> = {
+  d1: "classic rock",
+  d2: "pop",
+  d3: "grunge",
+  d4: "hip hop",
+  d5: "soul",
+  d6: "pop",
+  d7: "synthpop",
+  d8: "classic rock",
+  d9: "hard rock",
+  d10: "britpop",
+  d11: "hip hop",
+  d12: "funk",
+  d13: "folk rock",
+  d14: "funk",
+  d15: "new wave",
+  d16: "r&b",
+  d17: "garage rock",
+  d18: "electronic",
+  d19: "electropop",
+  d20: "pop",
+};
 
 const DEMO_POOL: Song[] = [
   { id: "d1", uri: "mock:d1", name: "Bohemian Rhapsody", artist: "Queen", year: 1975 },

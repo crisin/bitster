@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
 import { Pressable } from "@/components/ui/Pressable";
 import {
+  answerDailyGenre,
   createDaily,
   currentDailySong,
   dailyGrid,
@@ -12,6 +13,7 @@ import {
   dailyScore,
   DAILY_SONG_COUNT,
   demoDailySongs,
+  demoGenreFor,
   nextDaily,
   placeDaily,
   type DailyState,
@@ -59,6 +61,8 @@ export default function DailyScreen() {
   /** True for a rerun after today's official result is already in */
   const practiceRef = useRef(false);
   const playedUriRef = useRef<string | null>(null);
+  /** Genre per artist id, fetched ahead while the song plays; null = none known */
+  const genreRef = useRef(new Map<string, string | null>());
   const [randomStart, setRandomStart] = useState(false);
 
   useEffect(() => {
@@ -153,6 +157,22 @@ export default function DailyScreen() {
     );
   }, [phase, song, randomStart]);
 
+  // Prefetch the genre while the song is still playing. Fail-open: no artist
+  // id, no provider support, or an empty answer simply means no bonus question.
+  useEffect(() => {
+    if (phase !== "playing" || !song || demo) return;
+    const artistId = song.artistId;
+    if (!artistId || genreRef.current.has(artistId)) return;
+    const { activeProviderId } = useStreamingStore.getState();
+    const provider = activeProviderId ? getProvider(activeProviderId) : null;
+    const fetchGenres = provider?.library.getArtistGenres;
+    if (!fetchGenres) return;
+    fetchGenres(artistId).then(
+      (genres) => genreRef.current.set(artistId, genres[0] ?? null),
+      () => genreRef.current.set(artistId, null),
+    );
+  }, [phase, song, demo]);
+
   useEffect(() => {
     return () => {
       // Leaving the dive must not leave the music running
@@ -167,9 +187,25 @@ export default function DailyScreen() {
 
   const handlePlace = useCallback(() => {
     if (!state || selectedGap === null) return;
-    setState(placeDaily(state, selectedGap));
+    const current = currentDailySong(state);
+    const genre = !current
+      ? null
+      : demo
+        ? demoGenreFor(current.id)
+        : current.artistId
+          ? (genreRef.current.get(current.artistId) ?? null)
+          : null;
+    setState(placeDaily(state, selectedGap, genre));
     setSelectedGap(null);
-  }, [state, selectedGap]);
+  }, [state, selectedGap, demo]);
+
+  const handleGenreAnswer = useCallback(
+    (option: string) => {
+      if (!state) return;
+      setState(answerDailyGenre(state, option));
+    },
+    [state],
+  );
 
   const handleNext = useCallback(() => {
     if (!state) return;
@@ -281,12 +317,41 @@ export default function DailyScreen() {
         </ScrollView>
       )}
 
+      {screen === "playing" && state?.phase === "genre" && state.genreQuestion && (
+        <ScrollView contentContainerStyle={styles.playArea}>
+          <Text style={styles.roundLabel}>🎸 BONUS ROUND</Text>
+          <Text style={styles.hint}>
+            One more star on the line — which genre is this?
+          </Text>
+          <View style={styles.genreChips}>
+            {state.genreQuestion.options.map((option) => (
+              <Chip
+                key={option}
+                label={option}
+                onPress={() => handleGenreAnswer(option)}
+              />
+            ))}
+          </View>
+        </ScrollView>
+      )}
+
       {screen === "playing" && state?.phase === "reveal" && state.lastResult && (
         <ScrollView contentContainerStyle={styles.playArea}>
           <RevealCard
             correct={state.lastResult.correct}
             song={state.lastResult.song}
           />
+          {state.lastResult.genre && (
+            <Text
+              style={
+                state.lastResult.genre.hit ? styles.genreHit : styles.genreMiss
+              }
+            >
+              {state.lastResult.genre.hit
+                ? `🎸 Genre: ${state.lastResult.genre.correct} — bonus star!`
+                : `🎸 Genre was ${state.lastResult.genre.correct}, not ${state.lastResult.genre.picked}`}
+            </Text>
+          )}
           <SaveTrackButton trackId={state.lastResult.song.id} />
           <Button
             title={
@@ -425,6 +490,23 @@ const useStyles = createThemedStyles((COLORS) =>
     },
     action: {
       minWidth: 220,
+    },
+    genreChips: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: "center",
+      gap: SPACE.md,
+      maxWidth: 420,
+    },
+    genreHit: {
+      color: COLORS.accent,
+      fontSize: FONT.size.base,
+      textAlign: "center",
+    },
+    genreMiss: {
+      color: COLORS.textSecondary,
+      fontSize: FONT.size.base,
+      textAlign: "center",
     },
     scoreBig: {
       fontFamily: DISPLAY_FONT,

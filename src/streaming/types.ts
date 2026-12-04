@@ -123,6 +123,12 @@ export interface StreamingLibrary {
    * songs"), so a banger from the game is findable again after the party.
    */
   saveTrack?(trackId: string): Promise<void>;
+  /**
+   * Optional: the artist's genres, most relevant first. MUST be fail-open:
+   * an error or a provider that no longer ships genres returns [] — callers
+   * silently skip their genre bonus question, they never break the game.
+   */
+  getArtistGenres?(artistId: string): Promise<string[]>;
 }
 
 export interface StreamingProvider {
