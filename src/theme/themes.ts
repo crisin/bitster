@@ -38,6 +38,8 @@ export interface ThemeEffects {
    * here too, and the layer resolves — unknown ids render nothing.
    */
   shader: string | null;
+  /** The companion birb (home screen + game corner). On by default. */
+  birb: boolean;
 }
 
 export interface Theme {
@@ -69,6 +71,8 @@ const NO_EFFECTS: ThemeEffects = {
   flashlight: false,
   clickGlitch: false,
   shader: null,
+  // The one effect that defaults ON: the birb is a companion, not a strobe
+  birb: true,
 };
 
 export const DEFAULT_THEME_ID = "classic";

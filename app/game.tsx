@@ -5,6 +5,7 @@ import {
   parseYearGuess,
   type GuessDraft,
 } from "@/components/game/GuessForm";
+import { CompanionBirb } from "@/components/birb/CompanionBirb";
 import { TimerFlash } from "@/components/game/TimerFlash";
 import { BitsterWindowView } from "@/components/game/phases/BitsterWindowView";
 import { FinishedView } from "@/components/game/phases/FinishedView";
@@ -420,6 +421,9 @@ export default function GameScreen() {
 
         {phase === "finished" && <FinishedView />}
       </ScrollView>
+
+      {/* Your birb rides along in the corner, reacting to the game */}
+      <CompanionBirb />
 
       {/* Bottom Bar */}
       <BottomBar>

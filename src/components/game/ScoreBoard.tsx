@@ -1,5 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { View, Text, StyleSheet, Animated, Platform } from "react-native";
+import { birbFor } from "@/birb/avatar";
+import { Birb } from "@/components/birb/Birb";
 import { DISPLAY_FONT, FONT, RADIUS, SPACE } from "@/utils/constants";
 import { createThemedStyles } from "@/theme/themedStyles";
 
@@ -66,6 +68,8 @@ export function ScoreBoard({ players, myId }: ScoreBoardProps) {
       {/* Winner hero */}
       <Row delay={200} style={styles.winnerCard}>
         <Text style={styles.trophy}>🏆</Text>
+        {/* The winner's birb parties on the podium */}
+        <Birb avatar={birbFor(winner.id)} size={64} mood="party" />
         <Text
           style={styles.winnerName}
           numberOfLines={1}
@@ -83,6 +87,7 @@ export function ScoreBoard({ players, myId }: ScoreBoardProps) {
         return (
           <Row key={player.id} delay={450 + index * 140} style={styles.row}>
             <Text style={styles.rank}>{index + 2}.</Text>
+            <Birb avatar={birbFor(player.id)} size={26} animate={false} />
             <Text style={[styles.name, isMe && styles.nameMe]} numberOfLines={1}>
               {player.name}
               {isMe ? " (you)" : ""}

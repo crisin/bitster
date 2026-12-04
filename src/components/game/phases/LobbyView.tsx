@@ -125,6 +125,7 @@ export function LobbyView({
         {players.map((p) => (
           <PlayerSlot
             key={p.id}
+            playerId={p.id}
             name={p.name}
             isHost={p.id === hostId}
             isLocal={p.isLocal}

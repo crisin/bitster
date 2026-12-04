@@ -40,6 +40,7 @@ const EFFECT_OPTIONS = [
   { key: "flicker", label: "Flicker" },
   { key: "scanlines", label: "Scanlines" },
   { key: "vignette", label: "Vignette" },
+  { key: "birb", label: "Birb 🐦" },
 ] as const;
 
 /** Cursor-driven effects — a touch screen has no pointer to follow */

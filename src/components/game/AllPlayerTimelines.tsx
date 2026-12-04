@@ -1,3 +1,5 @@
+import { birbFor } from "@/birb/avatar";
+import { Birb } from "@/components/birb/Birb";
 import { useGameStore } from "@/game/store";
 import { useP2PStore } from "@/p2p/store";
 import { createThemedStyles } from "@/theme/themedStyles";
@@ -48,6 +50,7 @@ export function AllPlayerTimelines({
             <View style={styles.railHeader}>
               <View style={styles.railLeft}>
                 {isCurrent && <Text style={styles.turnDot}>▶</Text>}
+                <Birb avatar={birbFor(p.id)} size={24} animate={false} />
                 <Text
                   style={[styles.name, isCurrent && styles.nameCurrent]}
                   numberOfLines={1}

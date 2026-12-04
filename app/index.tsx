@@ -1,3 +1,4 @@
+import { HomeBirb } from "@/components/birb/HomeBirb";
 import { ConnectButton } from "@/components/streaming/ConnectButton";
 import { ConnectionCheck } from "@/components/streaming/ConnectionCheck";
 import { Button } from "@/components/ui/Button";
@@ -254,6 +255,11 @@ export default function HomeScreen() {
             </Pressable>
           </View>
         </View>
+
+        {/* The house birb: lives in the corner, gets fed with a tap */}
+        <View style={styles.birbPerch}>
+          <HomeBirb />
+        </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -327,6 +333,11 @@ const useStyles = createThemedStyles((COLORS) =>
       color: COLORS.textSecondary,
       opacity: 0.7,
       textAlign: "center",
+    },
+    birbPerch: {
+      position: "absolute",
+      right: SPACE.xl,
+      bottom: SPACE.xl,
     },
   }),
 );

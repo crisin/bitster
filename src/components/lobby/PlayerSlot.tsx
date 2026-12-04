@@ -1,12 +1,16 @@
 import React from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { FONT, RADIUS, SPACE } from "@/utils/constants";
+import { birbFor } from "@/birb/avatar";
 import { createThemedStyles } from "@/theme/themedStyles";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { Pressable } from "@/components/ui/Pressable";
+import { Birb } from "@/components/birb/Birb";
 import type { ConnectionStatus } from "@/p2p/store";
 
 interface PlayerSlotProps {
+  /** Peer id — hatches the player's birb avatar (no id, no birb) */
+  playerId?: string;
   name: string;
   isHost: boolean;
   /** Pass-and-play player on the host's device */
@@ -17,6 +21,7 @@ interface PlayerSlotProps {
 }
 
 export function PlayerSlot({
+  playerId,
   name,
   isHost,
   isLocal = false,
@@ -31,6 +36,9 @@ export function PlayerSlot({
       accessibilityLabel={`${name}${isHost ? " (host)" : ""}${isLocal ? " (local player)" : `, ${connectionStatus}`}`}
     >
       <View style={styles.left}>
+        {playerId != null && (
+          <Birb avatar={birbFor(playerId)} size={30} animate={false} />
+        )}
         {isHost && <Text style={styles.crown}>👑</Text>}
         <Text style={styles.name} numberOfLines={1}>
           {name}

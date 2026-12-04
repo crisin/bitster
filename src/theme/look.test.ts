@@ -16,10 +16,10 @@ describe("presetLookFor", () => {
     expect(presetLookFor("trippy")).toBe(presetLookFor("trippy"));
   });
 
-  it("gives the custom theme a blank slate", () => {
-    const custom = presetLookFor("custom");
-    expect(Object.values(custom.effects).every((v) => v === false || v === "")).
-      toBe(true);
+  it("gives the custom theme a blank slate (except the default-on birb)", () => {
+    const { birb, ...rest } = presetLookFor("custom").effects;
+    expect(Object.values(rest).every((v) => v === false || v === "")).toBe(true);
+    expect(birb).toBe(true);
   });
 });
 

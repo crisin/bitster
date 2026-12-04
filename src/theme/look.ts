@@ -42,6 +42,8 @@ export interface ThemeLook {
     clickGlitch: boolean;
     /** Shader id: simple preset, trip preset, "user:<id>", or "" = none */
     shader: string;
+    /** The companion birb (home screen + game corner) */
+    birb: boolean;
   };
   shaderIntensity: number;
   /**
@@ -98,6 +100,7 @@ export function presetLookFor(themeId: string): ThemeLook {
       flashlight: fx?.flashlight ?? false,
       clickGlitch: fx?.clickGlitch ?? false,
       shader: fx?.shader ?? "",
+      birb: fx?.birb ?? true,
     },
     ...DEFAULT_INTENSITIES,
   };
@@ -192,6 +195,7 @@ export function resolveTheme(
     clickGlitch: look.effects.clickGlitch,
     // The layer resolves (and gates) the id — unknown ids simply render nothing
     shader: look.effects.shader || null,
+    birb: look.effects.birb,
   };
 
   // One picked background restyles the whole depth stack; one picked text
@@ -269,7 +273,7 @@ function paletteKeyOf(themeId: string, look: ThemeLook | undefined): string {
     // only the intensities and the guard stay out, by design
     +fx.glow, +fx.blur, +fx.pulse, +fx.rainbow, +fx.swirl, +fx.melt,
     +fx.glitch, +fx.flicker, +fx.scanlines, +fx.vignette,
-    +fx.cursorWarp, +fx.flashlight, +fx.clickGlitch,
+    +fx.cursorWarp, +fx.flashlight, +fx.clickGlitch, +fx.birb,
     fx.floaties,
     fx.shader,
   ].join("|");
@@ -357,6 +361,7 @@ export function parseLook(raw: unknown, themeId: string): ThemeLook | null {
         typeof v.effects?.shader === "string"
           ? v.effects.shader.slice(0, 64)
           : preset.effects.shader,
+      birb: bool(v.effects?.birb, preset.effects.birb),
     },
     shaderIntensity: clamp01(v.shaderIntensity),
     shaderGuard: bool(v.shaderGuard, true),
