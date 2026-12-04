@@ -25,8 +25,10 @@ import type {
 import {
   DEFAULT_RULES,
   EMPTY_STATS,
+  MAX_ATTACK_COST,
   MAX_GUESS_LENGTH_SEC,
   MAX_LENGTH_TOLERANCE_SEC,
+  MAX_PRESSURE_SECONDS,
   MAX_RANDOM_POOL,
   MAX_ROUND_ENTRIES,
   MAX_SKIP_COST,
@@ -62,6 +64,9 @@ export type P2PAction =
       };
     }
   | { type: "skip-song" }
+  // Sabotage: a NON-active player spends ★ against the active player's round
+  | { type: "attack-pressure" }
+  | { type: "attack-reroll" }
   | { type: "next-round" }
   | { type: "reveal-song" }
   | { type: "play-song"; payload: { uri: string; positionMs?: number } }
@@ -271,6 +276,30 @@ function parseRules(v: unknown): GameRules | null {
     tokens.start = v.tokens.start;
   }
 
+  // Attacks are newer than the first protocol — absent means an older host,
+  // and the default (off) is exactly what an older host plays.
+  const attacks = { ...DEFAULT_RULES.attacks };
+  if (isObject(v.attacks)) {
+    if (v.attacks.enabled !== undefined) {
+      if (typeof v.attacks.enabled !== "boolean") return null;
+      attacks.enabled = v.attacks.enabled;
+    }
+    if (v.attacks.cost !== undefined) {
+      if (!isNonNegativeInt(v.attacks.cost) || v.attacks.cost > MAX_ATTACK_COST)
+        return null;
+      attacks.cost = v.attacks.cost;
+    }
+    if (v.attacks.pressureSeconds !== undefined) {
+      if (
+        !isFiniteInt(v.attacks.pressureSeconds) ||
+        v.attacks.pressureSeconds <= 0 ||
+        v.attacks.pressureSeconds > MAX_PRESSURE_SECONDS
+      )
+        return null;
+      attacks.pressureSeconds = v.attacks.pressureSeconds;
+    }
+  }
+
   return {
     buzz: {
       enabled,
@@ -281,6 +310,7 @@ function parseRules(v: unknown): GameRules | null {
     skip,
     guess,
     tokens,
+    attacks,
   };
 }
 
@@ -377,6 +407,8 @@ const TOKEN_REASONS: readonly TokenReason[] = [
   "guess-album",
   "skip",
   "buzz",
+  "attack-pressure",
+  "attack-reroll",
 ];
 
 const REROLL_REASONS: readonly RerollReason[] = [
@@ -1021,6 +1053,12 @@ export function validateAction(data: unknown): P2PAction | null {
 
     case "skip-song":
       return { type: "skip-song" };
+
+    case "attack-pressure":
+      return { type: "attack-pressure" };
+
+    case "attack-reroll":
+      return { type: "attack-reroll" };
 
     case "next-round":
       return { type: "next-round" };

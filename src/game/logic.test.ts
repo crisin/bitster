@@ -567,7 +567,7 @@ describe("resolveBuzz — counter-placement in the active player's timeline", ()
           skip: DEFAULT_RULES.skip,
           guess: DEFAULT_RULES.guess,
           tokens: DEFAULT_RULES.tokens,
-        },
+          attacks: DEFAULT_RULES.attacks,        },
       },
       players: room.players.map((p) =>
         p.id === "peer-2" ? { ...p, score: 1 } : p,
@@ -591,7 +591,7 @@ describe("resolveBuzz — counter-placement in the active player's timeline", ()
           skip: DEFAULT_RULES.skip,
           guess: DEFAULT_RULES.guess,
           tokens: DEFAULT_RULES.tokens,
-        },
+          attacks: DEFAULT_RULES.attacks,        },
       },
     };
     const { room: resolved } = resolveBuzz(room, 0);

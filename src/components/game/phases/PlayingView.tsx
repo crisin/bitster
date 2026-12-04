@@ -6,12 +6,15 @@ import { PlayedSongs } from "@/components/game/PlayedSongs";
 import { Stage } from "@/components/game/Stage";
 import { Timeline } from "@/components/game/Timeline";
 import { TurnBanner } from "@/components/game/TurnBanner";
+import { Button } from "@/components/ui/Button";
 import { useGameStore } from "@/game/store";
 import { useCurrentPlayer } from "@/hooks/useCurrentPlayer";
+import { haptics } from "@/hooks/useHaptics";
+import { dispatch } from "@/p2p/connection";
 import { useStreamingStore } from "@/streaming/store";
 import { createThemedStyles } from "@/theme/themedStyles";
 import { FONT, SPACE } from "@/utils/constants";
-import React from "react";
+import React, { useCallback, useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 interface PlayingViewProps {
@@ -34,9 +37,33 @@ export function PlayingView({
   const currentPlayerId = useGameStore((s) => s.currentPlayerId);
   const timelines = useGameStore((s) => s.timelines);
   const placeDeadline = useGameStore((s) => s.placeDeadline);
+  const attackRules = useGameStore((s) => s.settings.rules.attacks);
   const playbackError = useStreamingStore((s) => s.playbackError);
-  const { isMyTurn, currentPlayer, actsForCurrent, actingId } =
+  const { isMyTurn, currentPlayer, actsForCurrent, actingId, me } =
     useCurrentPlayer();
+
+  // One attack per round is HOST law — this is just the local echo of it, so
+  // the buttons grey out immediately instead of waiting for the refusal toast.
+  // Keyed by song id: a new song (next round or reroll) re-arms the bar.
+  const [attackedSongId, setAttackedSongId] = useState<string | null>(null);
+
+  const sendAttack = useCallback(
+    (type: "attack-pressure" | "attack-reroll") => {
+      dispatch({ type });
+      setAttackedSongId(currentSongId);
+      haptics.medium();
+    },
+    [currentSongId],
+  );
+
+  // My own seat attacks, never a pass-and-play seat: local players share the
+  // host's screen, where "sabotage the person holding the phone" is just odd.
+  const canAttack =
+    attackRules.enabled &&
+    me != null &&
+    me.id !== currentPlayerId &&
+    me.tokens >= attackRules.cost &&
+    attackedSongId !== currentSongId;
   const { width: windowWidth } = useWindowDimensions();
   const isWide = windowWidth >= 900;
 
@@ -67,6 +94,31 @@ export function PlayingView({
         <Text style={styles.watchHint}>
           Listen along — know where it belongs? Get ready to bitster!
         </Text>
+      )}
+      {canAttack && (
+        <View style={styles.attackBar}>
+          <Text style={styles.attackLabel}>
+            ⚔️ Mess with {currentPlayer?.name ?? "them"}
+          </Text>
+          <View style={styles.attackButtons}>
+            <Button
+              title={`⏱ Pressure −${attackRules.cost}★`}
+              onPress={() => sendAttack("attack-pressure")}
+              variant="ghost"
+              compact
+              cooldownMs={1500}
+              label={`Put a ${attackRules.pressureSeconds} second timer on the active player, costs ${attackRules.cost} star tokens`}
+            />
+            <Button
+              title={`🎲 Force reroll −${attackRules.cost}★`}
+              onPress={() => sendAttack("attack-reroll")}
+              variant="ghost"
+              compact
+              cooldownMs={1500}
+              label={`Throw the active player's song away for a new one, costs ${attackRules.cost} star tokens`}
+            />
+          </View>
+        </View>
       )}
     </Stage>
   );
@@ -122,6 +174,22 @@ const useStyles = createThemedStyles((COLORS) =>
     guessPanel: {
       width: "100%",
       gap: SPACE.lg,
+    },
+    attackBar: {
+      alignItems: "center",
+      gap: SPACE.xs,
+    },
+    attackLabel: {
+      fontSize: FONT.size.xs,
+      color: COLORS.textSecondary,
+      textTransform: "uppercase",
+      letterSpacing: 1,
+    },
+    attackButtons: {
+      flexDirection: "row",
+      gap: SPACE.sm,
+      flexWrap: "wrap",
+      justifyContent: "center",
     },
     splitRow: {
       flexDirection: "row",

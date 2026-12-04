@@ -4,9 +4,11 @@ import { useGameStore } from "@/game/store";
 import { describeRules, GAME_MODES, modeFor } from "@/game/modes";
 import type { GameRules, GuessRequirement } from "@/game/types";
 import {
+  ATTACK_COST_OPTIONS,
   BUZZ_TIMER_OPTIONS,
   LENGTH_TOLERANCE_OPTIONS,
   PLACEMENT_TIMER_OPTIONS,
+  PRESSURE_SECONDS_OPTIONS,
   SKIP_COST_OPTIONS,
   START_TOKEN_OPTIONS,
   WIN_SCORE_OPTIONS,
@@ -381,6 +383,54 @@ export function GameSettings({ readOnly = false }: GameSettingsProps) {
               />
             ))}
           </Row>
+
+          <Row
+            label="⚔️ Sabotage (attack the active player)"
+            hint={
+              rules.attacks.enabled
+                ? "Spectators can spend ★ on the active player: force a timer or a reroll. One attack each per round."
+                : undefined
+            }
+          >
+            <Chip
+              label="Off"
+              selected={!rules.attacks.enabled}
+              onPress={() =>
+                patchRules({
+                  attacks: { ...rules.attacks, enabled: false },
+                })
+              }
+            />
+            {ATTACK_COST_OPTIONS.map((c) => (
+              <Chip
+                key={c}
+                label={`${c}★`}
+                selected={rules.attacks.enabled && rules.attacks.cost === c}
+                onPress={() =>
+                  patchRules({
+                    attacks: { ...rules.attacks, enabled: true, cost: c },
+                  })
+                }
+              />
+            ))}
+          </Row>
+
+          {rules.attacks.enabled && (
+            <Row label="⏱ Pressure timer">
+              {PRESSURE_SECONDS_OPTIONS.map((n) => (
+                <Chip
+                  key={n}
+                  label={`${n}s`}
+                  selected={rules.attacks.pressureSeconds === n}
+                  onPress={() =>
+                    patchRules({
+                      attacks: { ...rules.attacks, pressureSeconds: n },
+                    })
+                  }
+                />
+              ))}
+            </Row>
+          )}
 
           <Row label="⚡ Blitz — place within">
             {PLACEMENT_TIMER_OPTIONS.map((n) => (

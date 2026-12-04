@@ -418,6 +418,23 @@ export function awardTokens(room: Room, playerId: string, count: number): Room {
   return { ...room, players: updatedPlayers };
 }
 
+/**
+ * Spend tokens without touching any stat — the price of an attack. Throws
+ * instead of going negative so a broadcast can never show a minus wallet.
+ */
+export function spendTokens(room: Room, playerId: string, count: number): Room {
+  if (count <= 0) return room;
+  const player = room.players.find((p) => p.id === playerId);
+  if (!player) throw new Error("Player not found");
+  if (player.tokens < count) throw new Error("Not enough tokens");
+  return {
+    ...room,
+    players: room.players.map((p) =>
+      p.id === playerId ? { ...p, tokens: p.tokens - count } : p,
+    ),
+  };
+}
+
 /** Bump one stat counter on one player */
 export function bumpStat(
   room: Room,

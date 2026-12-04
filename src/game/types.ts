@@ -103,12 +103,25 @@ export interface TokenRules {
   start: number;
 }
 
+/**
+ * Sabotage: spend ★ to mess with the ACTIVE player's round. Off by default —
+ * it changes the social contract of the table, so a mode has to opt in.
+ */
+export interface AttackRules {
+  enabled: boolean;
+  /** Tokens one attack costs the attacker */
+  cost: number;
+  /** ⏱ Pressure: seconds the victim gets (or is cut down to) */
+  pressureSeconds: number;
+}
+
 export interface GameRules {
   buzz: BuzzRules;
   placement: PlacementRules;
   skip: SkipRules;
   guess: GuessRules;
   tokens: TokenRules;
+  attacks: AttackRules;
 }
 
 export const BUZZ_TIMER_OPTIONS = [15, 30, 45, 60] as const;
@@ -127,6 +140,11 @@ export const MAX_START_TOKENS = 10;
 export const MAX_SKIP_COST = 5;
 export const MAX_YEAR_TOLERANCE = 25;
 export const MAX_LENGTH_TOLERANCE_SEC = 60;
+/** Attack dials for the lobby UI — the MAX_* siblings are the wire bounds */
+export const ATTACK_COST_OPTIONS = [1, 2] as const;
+export const PRESSURE_SECONDS_OPTIONS = [10, 15, 20, 30] as const;
+export const MAX_ATTACK_COST = 5;
+export const MAX_PRESSURE_SECONDS = 120;
 /** Sanity bound for a length guess on the wire — 2h covers any song */
 export const MAX_GUESS_LENGTH_SEC = 7200;
 
@@ -153,6 +171,11 @@ export const DEFAULT_RULES: GameRules = {
   },
   tokens: {
     start: 2,
+  },
+  attacks: {
+    enabled: false,
+    cost: 1,
+    pressureSeconds: 15,
   },
 };
 
@@ -283,7 +306,10 @@ export type TokenReason =
   | "guess-length"
   | "guess-album"
   | "skip"
-  | "buzz";
+  | "buzz"
+  // Sabotage, paid by the ATTACKER (playerId), suffered by the active player
+  | "attack-pressure"
+  | "attack-reroll";
 
 export interface RoundToken {
   playerId: string;

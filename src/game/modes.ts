@@ -28,6 +28,7 @@ function rules(over: {
   skip?: Partial<GameRules["skip"]>;
   guess?: Partial<GameRules["guess"]>;
   tokens?: Partial<GameRules["tokens"]>;
+  attacks?: Partial<GameRules["attacks"]>;
 }): GameRules {
   return {
     buzz: { ...DEFAULT_RULES.buzz, ...over.buzz },
@@ -35,6 +36,7 @@ function rules(over: {
     skip: { ...DEFAULT_RULES.skip, ...over.skip },
     guess: { ...DEFAULT_RULES.guess, ...over.guess },
     tokens: { ...DEFAULT_RULES.tokens, ...over.tokens },
+    attacks: { ...DEFAULT_RULES.attacks, ...over.attacks },
   };
 }
 
@@ -131,7 +133,10 @@ function sameRules(a: GameRules, b: GameRules): boolean {
     a.guess.lengthBonus === b.guess.lengthBonus &&
     a.guess.lengthToleranceSec === b.guess.lengthToleranceSec &&
     a.guess.albumBonus === b.guess.albumBonus &&
-    a.tokens.start === b.tokens.start
+    a.tokens.start === b.tokens.start &&
+    a.attacks.enabled === b.attacks.enabled &&
+    a.attacks.cost === b.attacks.cost &&
+    a.attacks.pressureSeconds === b.attacks.pressureSeconds
   );
 }
 
@@ -186,6 +191,13 @@ export function describeRules(settings: GameSettings): string[] {
         ? "free rerolls"
         : `reroll ${r.skip.cost}★`,
   );
+  if (r.attacks.enabled) {
+    parts.push(
+      r.attacks.cost === 0
+        ? "⚔️ free sabotage"
+        : `⚔️ sabotage ${r.attacks.cost}★`,
+    );
+  }
   if (r.placement.timerSeconds !== null) {
     parts.push(`⚡ place within ${r.placement.timerSeconds}s`);
   }

@@ -137,6 +137,7 @@ describe("validateAction", () => {
           skip: DEFAULT_RULES.skip,
           guess: DEFAULT_RULES.guess,
           tokens: DEFAULT_RULES.tokens,
+          attacks: DEFAULT_RULES.attacks,
         },
       },
     });

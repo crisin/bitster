@@ -179,12 +179,19 @@ export function roundEvents(round: StoredRound): LogEvent[] {
     "skip",
     "buzz",
   ]);
+  const attackVerbs: Partial<Record<string, { icon: string; verb: string }>> = {
+    "attack-pressure": { icon: "⏱️", verb: "forced the clock on" },
+    "attack-reroll": { icon: "⚔️", verb: "forced a reroll on" },
+  };
   for (const [i, token] of tokens.filter((t) => !shown.has(t.reason)).entries()) {
+    const attack = attackVerbs[token.reason];
     events.push({
       key: `token-${i}`,
-      icon: "★",
-      text: `${token.playerName || "somebody"} · ${token.reason}`,
-      tone: "muted",
+      icon: attack?.icon ?? "★",
+      text: attack
+        ? `${token.playerName || "somebody"} ${attack.verb} ${round.activePlayerName}`
+        : `${token.playerName || "somebody"} · ${token.reason}`,
+      tone: attack ? "warning" : "muted",
       delta: token.delta,
     });
   }

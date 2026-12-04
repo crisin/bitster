@@ -563,7 +563,7 @@ describe("HostSession — new-rules hardening", () => {
             guess: DEFAULT_RULES.guess,
 
             tokens: DEFAULT_RULES.tokens,
-          },
+            attacks: DEFAULT_RULES.attacks,          },
         },
       },
       "host-1",
@@ -607,7 +607,7 @@ describe("HostSession — new-rules hardening", () => {
             guess: DEFAULT_RULES.guess,
 
             tokens: DEFAULT_RULES.tokens,
-          },
+            attacks: DEFAULT_RULES.attacks,          },
         },
       },
       "host-1",
@@ -1164,7 +1164,7 @@ describe("HostSession — round log and recap", () => {
             guess: DEFAULT_RULES.guess,
 
             tokens: DEFAULT_RULES.tokens,
-          },
+            attacks: DEFAULT_RULES.attacks,          },
         },
       },
       "host-1",
@@ -1990,7 +1990,7 @@ describe("HostSession — state stamping", () => {
             guess: DEFAULT_RULES.guess,
 
             tokens: DEFAULT_RULES.tokens,
-          },
+            attacks: DEFAULT_RULES.attacks,          },
         },
       },
       "host-1",
@@ -2216,6 +2216,237 @@ describe("HostSession — reload recovery", () => {
     expect(
       lastBroadcastState().players.find((p) => p.id === "peer-3"),
     ).toBeDefined();
+    session.destroy();
+  });
+});
+
+describe("HostSession — attacks (sabotage)", () => {
+  const ATTACK_RULES = {
+    ...DEFAULT_RULES,
+    attacks: { enabled: true, cost: 1, pressureSeconds: 15 },
+  };
+
+  /** Demo game with attacks on — Alice (host-1) is on turn, Bob can attack */
+  async function startAttackGame(session: HostSession): Promise<void> {
+    await session.handleAction(
+      { type: "update-settings", payload: { rules: ATTACK_RULES } },
+      "host-1",
+    );
+    await startDemoGameWith(session, [{ id: "peer-2", name: "Bob" }]);
+  }
+
+  function tokensOf(id: string): number {
+    const player = lastBroadcastState().players.find((p) => p.id === id);
+    if (!player) throw new Error(`no player ${id}`);
+    return player.tokens;
+  }
+
+  it("refuses attacks while the rule is off", async () => {
+    const session = makeSession();
+    await startDemoGameWith(session, [{ id: "peer-2", name: "Bob" }]);
+    const before = tokensOf("peer-2");
+
+    await session.handleAction({ type: "attack-pressure" }, "peer-2");
+
+    const error = sent.find((m) => m.action.type === "error");
+    expect(error?.target).toBe("peer-2");
+    expect(lastBroadcastState().placeDeadline).toBeNull();
+    expect(tokensOf("peer-2")).toBe(before);
+    session.destroy();
+  });
+
+  it("refuses an attack on your own turn", async () => {
+    const session = makeSession();
+    await startAttackGame(session);
+    const before = tokensOf("host-1");
+
+    await session.handleAction({ type: "attack-pressure" }, "host-1");
+
+    expect(useP2PStore.getState().lastError).toMatch(/own turn/i);
+    expect(lastBroadcastState().placeDeadline).toBeNull();
+    expect(tokensOf("host-1")).toBe(before);
+    session.destroy();
+  });
+
+  it("pressure arms a placement countdown and charges the attacker", async () => {
+    vi.useFakeTimers();
+    const session = makeSession();
+    await startAttackGame(session);
+    const before = tokensOf("peer-2");
+
+    await session.handleAction({ type: "attack-pressure" }, "peer-2");
+
+    const state = lastBroadcastState();
+    expect(state.placeDeadline).not.toBeNull();
+    expect(state.placeDeadline!).toBeLessThanOrEqual(Date.now() + 15_000);
+    expect(tokensOf("peer-2")).toBe(before - 1);
+    // The victim pays nothing
+    expect(tokensOf("host-1")).toBe(before);
+
+    // The borrowed blitz machinery actually fires: the song is forfeited
+    await vi.advanceTimersByTimeAsync(15_100);
+    expect(lastBroadcastState().phase).toBe("reveal");
+    expect(lastBroadcastState().lastResult?.timedOut).toBe(true);
+    session.destroy();
+  });
+
+  it("pressure shortens a running countdown but never extends it", async () => {
+    const session = makeSession();
+    await session.handleAction(
+      {
+        type: "update-settings",
+        payload: {
+          rules: {
+            ...ATTACK_RULES,
+            attacks: { ...ATTACK_RULES.attacks, pressureSeconds: 10 },
+            placement: { timerSeconds: 60 },
+          },
+        },
+      },
+      "host-1",
+    );
+    await startDemoGameWith(session, [
+      { id: "peer-2", name: "Bob" },
+      { id: "peer-3", name: "Cleo" },
+    ]);
+    const blitzDeadline = lastBroadcastState().placeDeadline!;
+
+    await session.handleAction({ type: "attack-pressure" }, "peer-2");
+    const shortened = lastBroadcastState().placeDeadline!;
+    expect(shortened).toBeLessThan(blitzDeadline);
+
+    // A second attacker with a LONGER timer than what is left is refused —
+    // the token must not burn for a no-op
+    const before = tokensOf("peer-3");
+    await session.handleAction({ type: "attack-pressure" }, "peer-3");
+    const error = sent.filter((m) => m.action.type === "error").pop();
+    expect(error?.target).toBe("peer-3");
+    expect(lastBroadcastState().placeDeadline).toBe(shortened);
+    expect(tokensOf("peer-3")).toBe(before);
+    session.destroy();
+  });
+
+  it("force-reroll swaps the song, charges the attacker and voids the guess", async () => {
+    const session = makeSession();
+    await startAttackGame(session);
+    const before = lastBroadcastState();
+    const attackerBefore = tokensOf("peer-2");
+    const victimBefore = tokensOf("host-1");
+
+    // The victim has already typed a guess — it dies with the song
+    await session.handleAction(
+      { type: "guess-song", payload: { title: "A", artist: "B" } },
+      "host-1",
+    );
+    await session.handleAction({ type: "attack-reroll" }, "peer-2");
+
+    const after = lastBroadcastState();
+    expect(after.phase).toBe("playing");
+    expect(after.currentSongUri).not.toBe(before.currentSongUri);
+    expect(tokensOf("peer-2")).toBe(attackerBefore - 1);
+    expect(tokensOf("host-1")).toBe(victimBefore);
+
+    // The voided guess does not block a fresh one on the new song
+    await session.handleAction(
+      { type: "guess-song", payload: { title: "C", artist: "D" } },
+      "host-1",
+    );
+    expect(
+      sent.filter(
+        (m) =>
+          m.action.type === "error" &&
+          m.action.payload.message.match(/already guessed/i),
+      ),
+    ).toHaveLength(0);
+
+    await finishViaRematch(session);
+    // The discarded round is in the log with the attacker's payment
+    const rounds = lastRecap()!.rounds;
+    expect(rounds[0].outcome).toBe("skipped");
+    expect(rounds[0].tokens).toEqual([
+      {
+        playerId: "peer-2",
+        playerName: "Bob",
+        delta: -1,
+        reason: "attack-reroll",
+      },
+    ]);
+    // The guess stays in the log (like a skip) but its reward is gone
+    expect(rounds[0].guess?.tokens).toBe(0);
+    session.destroy();
+  });
+
+  it("books a pressure attack into the round log", async () => {
+    const session = makeSession();
+    await startAttackGame(session);
+
+    await session.handleAction({ type: "attack-pressure" }, "peer-2");
+    await session.handleAction(
+      { type: "place-song", payload: { position: 0 } },
+      "host-1",
+    );
+    await finishViaRematch(session);
+
+    const round = lastRecap()!.rounds[0];
+    expect(round.tokens).toEqual([
+      {
+        playerId: "peer-2",
+        playerName: "Bob",
+        delta: -1,
+        reason: "attack-pressure",
+      },
+    ]);
+    session.destroy();
+  });
+
+  it("allows only one attack per attacker per round", async () => {
+    const session = makeSession();
+    await startAttackGame(session);
+
+    await session.handleAction({ type: "attack-pressure" }, "peer-2");
+    const before = lastBroadcastState();
+    const tokensAfterFirst = tokensOf("peer-2");
+
+    await session.handleAction({ type: "attack-reroll" }, "peer-2");
+
+    const error = sent.filter((m) => m.action.type === "error").pop();
+    expect(error?.target).toBe("peer-2");
+    // Same song, same wallet — the second attack did nothing
+    expect(lastBroadcastState().currentSongUri).toBe(before.currentSongUri);
+    expect(tokensOf("peer-2")).toBe(tokensAfterFirst);
+
+    // The NEXT round re-arms the attacker
+    await session.handleAction(
+      { type: "place-song", payload: { position: 0 } },
+      "host-1",
+    );
+    await session.handleAction({ type: "next-round" }, "host-1");
+    await session.handleAction({ type: "attack-pressure" }, "host-1");
+    expect(lastBroadcastState().placeDeadline).not.toBeNull();
+    session.destroy();
+  });
+
+  it("refuses an attack the attacker cannot afford", async () => {
+    const session = makeSession();
+    await session.handleAction(
+      {
+        type: "update-settings",
+        payload: {
+          rules: {
+            ...ATTACK_RULES,
+            tokens: { start: 0 },
+          },
+        },
+      },
+      "host-1",
+    );
+    await startDemoGameWith(session, [{ id: "peer-2", name: "Bob" }]);
+
+    await session.handleAction({ type: "attack-reroll" }, "peer-2");
+
+    const error = sent.filter((m) => m.action.type === "error").pop();
+    expect(error?.target).toBe("peer-2");
+    expect(tokensOf("peer-2")).toBe(0);
     session.destroy();
   });
 });

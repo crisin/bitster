@@ -833,6 +833,81 @@ export class HostSession {
           break;
         }
 
+        // -- Sabotage ("bitster-Einsätze") --
+        // A third effect, 🐌/⚡ Slowed/Faster (warping playback tempo), is
+        // deliberately NOT built: the Spotify Web API has no playback-rate
+        // control — the Connect endpoints can seek, skip and set volume, but
+        // the tempo is fixed by the playing device. Any other provider would
+        // need the same per-device capability, so it can't ride the shared
+        // StreamingProvider interface either.
+
+        case "attack-pressure": {
+          const attack = this.validateAttack(fromPeerId);
+          if (!attack) return;
+          const seconds = this.room.settings.rules.attacks.pressureSeconds;
+          const deadline = Date.now() + seconds * 1000;
+          // With a tighter clock already running the attack would be a refund-
+          // less no-op — refuse it so the token isn't burned for nothing.
+          if (
+            this.room.placeDeadline !== null &&
+            this.room.placeDeadline <= deadline
+          ) {
+            this.sendError("The clock is already tighter than that", fromPeerId);
+            return;
+          }
+          this.room = logic.spendTokens(this.room, fromPeerId, attack.cost);
+          for (let i = 0; i < attack.cost; i++) {
+            this.noteToken(fromPeerId, -1, "attack-pressure");
+          }
+          // Reuses the blitz machinery: same deadline field, same timeout
+          // handler, so a reload rearms it like any other placement countdown.
+          this.room = { ...this.room, placeDeadline: deadline };
+          this.clearPlaceTimer();
+          this.placeTimer = setTimeout(
+            () => this.handlePlaceTimeout(),
+            seconds * 1000,
+          );
+          logger.info(
+            "p2p",
+            `Attack: ${fromPeerId.slice(0, 8)} put ${seconds}s of pressure on the active player`,
+          );
+          this.broadcastState();
+          break;
+        }
+
+        case "attack-reroll": {
+          const attack = this.validateAttack(fromPeerId);
+          if (!attack) return;
+          // Same path as skip-song, but the ATTACKER pays and the victim's
+          // guess draft dies with the song (clearPendingGuess below).
+          this.room = logic.spendTokens(this.room, fromPeerId, attack.cost);
+          for (let i = 0; i < attack.cost; i++) {
+            this.noteToken(fromPeerId, -1, "attack-reroll");
+          }
+          this.recordRound({
+            outcome: "skipped",
+            position: null,
+            correct: null,
+            buzz: null,
+          });
+          this.clearPendingGuess();
+          this.clearPlaceTimer();
+          this.room = { ...this.room, currentSong: null, placeDeadline: null };
+          this.advancing = true;
+          try {
+            const rerolled = await this.pickAndPlayNextSong();
+            if (!rerolled) this.finishNoSong();
+          } finally {
+            this.advancing = false;
+          }
+          logger.info(
+            "p2p",
+            `Attack: ${fromPeerId.slice(0, 8)} forced a reroll on the active player`,
+          );
+          this.broadcastState();
+          break;
+        }
+
         case "next-round": {
           if (this.room.phase !== "reveal") return;
           const currentForNext = logic.getCurrentPlayer(this.room);
@@ -1469,6 +1544,42 @@ export class HostSession {
       this.noteToken(this.pendingGuessBy, 1, "guess-album");
     }
     return reward;
+  }
+
+  /**
+   * The shared gate for every sabotage action. Returns the cost to charge, or
+   * null after telling the attacker what was wrong. One attack per attacker
+   * per round — derived from the round's own token log rather than a separate
+   * flag, so it survives a host reload for free (pendingTokens is persisted).
+   */
+  private validateAttack(fromPeerId: string): { cost: number } | null {
+    const rules = this.room.settings.rules.attacks;
+    if (!rules.enabled) {
+      this.sendError("Attacks are off in this mode", fromPeerId);
+      return null;
+    }
+    if (this.room.phase !== "playing" || this.advancing) return null;
+    if (!this.room.currentSong) return null;
+    const attacker = this.room.players.find((p) => p.id === fromPeerId);
+    if (!attacker) return null;
+    if (logic.getCurrentPlayer(this.room)?.id === fromPeerId) {
+      this.sendError("You can't attack your own turn", fromPeerId);
+      return null;
+    }
+    if (attacker.tokens < rules.cost) {
+      this.sendError("Not enough ★ for an attack", fromPeerId);
+      return null;
+    }
+    const attackedAlready = this.pendingTokens.some(
+      (t) =>
+        t.playerId === fromPeerId &&
+        (t.reason === "attack-pressure" || t.reason === "attack-reroll"),
+    );
+    if (attackedAlready) {
+      this.sendError("One attack per round — you've had your fun", fromPeerId);
+      return null;
+    }
+    return { cost: rules.cost };
   }
 
   /**
