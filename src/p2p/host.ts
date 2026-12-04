@@ -15,7 +15,7 @@ import type {
   TokenReason,
   Song,
 } from "@/game/types";
-import { EMPTY_STATS } from "@/game/types";
+import { EMPTY_STATS, MAX_GUESS_TEXT } from "@/game/types";
 import { useHistoryStore } from "@/history/store";
 import type { MyPlayer } from "@/history/types";
 import { getProvider } from "@/streaming/registry";
@@ -770,8 +770,8 @@ export class HostSession {
           this.pendingGuessResult = guessResult;
           this.pendingGuessBy = fromPeerId;
           this.pendingGuessText = {
-            title: action.payload.title,
-            artist: action.payload.artist,
+            title: action.payload.title.trim().slice(0, MAX_GUESS_TEXT),
+            artist: action.payload.artist.trim().slice(0, MAX_GUESS_TEXT),
             year: action.payload.year ?? null,
           };
           this.broadcastState();
@@ -1085,12 +1085,17 @@ export class HostSession {
   broadcastState(lastResult?: PlacementResult): void {
     const state = logic.buildGameState(this.room, this.nextStateMeta());
     if (lastResult) state.lastResult = lastResult;
-    // Include guess result during bitster-window and reveal phases
+    // Include guess result during bitster-window and reveal phases. The TYPED
+    // text rides along only at the reveal — during the window it would hand
+    // the challengers the song (and with it the year).
     if (
       this.pendingGuessResult &&
       (this.room.phase === "bitster-window" || this.room.phase === "reveal")
     ) {
-      state.guessResult = this.pendingGuessResult;
+      state.guessResult =
+        this.room.phase === "reveal" && this.pendingGuessText
+          ? { ...this.pendingGuessResult, ...this.pendingGuessText }
+          : this.pendingGuessResult;
     }
 
     useGameStore.getState().applyGameState(state);

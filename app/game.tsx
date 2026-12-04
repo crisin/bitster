@@ -1,3 +1,10 @@
+import {
+  EMPTY_GUESS_DRAFT,
+  guessDraftHasContent,
+  parseYearGuess,
+  type GuessDraft,
+} from "@/components/game/GuessForm";
+import { TimerFlash } from "@/components/game/TimerFlash";
 import { BitsterWindowView } from "@/components/game/phases/BitsterWindowView";
 import { FinishedView } from "@/components/game/phases/FinishedView";
 import { LobbyView } from "@/components/game/phases/LobbyView";
@@ -39,6 +46,9 @@ export default function GameScreen() {
   const players = useGameStore((s) => s.players);
   const lastResult = useGameStore((s) => s.lastResult);
   const buzzerId = useGameStore((s) => s.buzzerId);
+  const currentSongId = useGameStore((s) => s.currentSongId);
+  const placeDeadline = useGameStore((s) => s.placeDeadline);
+  const buzzDeadline = useGameStore((s) => s.buzzDeadline);
   const playlistName = useGameStore((s) => s.playlistName);
   const streamingAuthStatus = useStreamingStore((s) => s.authStatus);
   const connectionStatus = useConnectionStatus();
@@ -58,6 +68,7 @@ export default function GameScreen() {
   const [selectedGap, setSelectedGap] = useState<number | null>(null);
   const [buzzGap, setBuzzGap] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [guessDraft, setGuessDraft] = useState<GuessDraft>(EMPTY_GUESS_DRAFT);
 
   const navigation = useNavigation();
   // Set once the user confirmed leaving (or used an in-app leave button)
@@ -144,6 +155,11 @@ export default function GameScreen() {
     setSelectedGap(null);
   }, [phase]);
 
+  // A fresh song (next round or reroll) starts with a blank guess
+  useEffect(() => {
+    setGuessDraft(EMPTY_GUESS_DRAFT);
+  }, [currentSongId]);
+
   // In-game errors from the host ("Not your turn", ...) show as a brief toast;
   // fatal errors keep using the banner below via connectionStatus === "error"
   useEffect(() => {
@@ -162,13 +178,29 @@ export default function GameScreen() {
 
   const handleConfirmPlacement = useCallback(() => {
     if (selectedGap === null || actingId == null) return;
+    // No extra "Guess" button: whatever is typed locks in with the placement.
+    // Sent first, so the host evaluates it against the same song.
+    if (guessDraftHasContent(guessDraft)) {
+      dispatch(
+        {
+          type: "guess-song",
+          payload: {
+            title: guessDraft.title.trim(),
+            artist: guessDraft.artist.trim(),
+            year: parseYearGuess(guessDraft.year),
+          },
+        },
+        { as: actingId },
+      );
+      setGuessDraft(EMPTY_GUESS_DRAFT);
+    }
     dispatch(
       { type: "place-song", payload: { position: selectedGap } },
       { as: actingId },
     );
     setSelectedGap(null);
     haptics.medium();
-  }, [selectedGap, actingId]);
+  }, [selectedGap, actingId, guessDraft]);
 
   const handleBuzzGapSelect = useCallback(
     (position: number) => {
@@ -242,6 +274,17 @@ export default function GameScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
+      {/* Red pulse when a round timer enters its last seconds (configurable) */}
+      <TimerFlash
+        deadline={
+          phase === "playing"
+            ? placeDeadline
+            : phase === "bitster-window"
+              ? buzzDeadline
+              : null
+        }
+      />
+
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.headerTitle}>bitster</Text>
@@ -325,6 +368,8 @@ export default function GameScreen() {
           <PlayingView
             selectedGap={selectedGap}
             onGapSelect={handleGapSelect}
+            guessDraft={guessDraft}
+            onGuessDraftChange={setGuessDraft}
           />
         )}
 

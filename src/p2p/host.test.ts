@@ -1100,6 +1100,38 @@ describe("HostSession — round log and recap", () => {
     session.destroy();
   });
 
+  it("broadcasts the typed guess text at the reveal, never during the window", async () => {
+    const session = makeSession();
+    await startDemoGameWith(session, [
+      { id: "peer-2", name: "Bob" },
+      { id: "peer-3", name: "Cleo" },
+    ]);
+    await giveEveryoneACard(session, ["host-1", "peer-2", "peer-3"]);
+    await session.handleAction(
+      { type: "guess-song", payload: { title: "My Guess", artist: "Somebody", year: 1999 } },
+      "host-1",
+    );
+    await session.handleAction(
+      { type: "place-song", payload: { position: 0 } },
+      "host-1",
+    );
+
+    // bitster-window: the verdict travels, the text would hand out the answer
+    const windowState = lastBroadcastState();
+    expect(windowState.phase).toBe("bitster-window");
+    expect(windowState.guessResult).not.toBeNull();
+    expect(windowState.guessResult?.title).toBeUndefined();
+    expect(windowState.guessResult?.artist).toBeUndefined();
+
+    await session.handleAction({ type: "reveal-song" }, "host-1");
+    const revealState = lastBroadcastState();
+    expect(revealState.phase).toBe("reveal");
+    expect(revealState.guessResult?.title).toBe("My Guess");
+    expect(revealState.guessResult?.artist).toBe("Somebody");
+    expect(revealState.guessResult?.year).toBe(1999);
+    session.destroy();
+  });
+
   it("logs a skip with the guess and no reward", async () => {
     const session = makeSession();
     await startDemoGameWith(session, [{ id: "peer-2", name: "Bob" }]);

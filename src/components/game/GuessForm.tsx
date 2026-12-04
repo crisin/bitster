@@ -1,22 +1,39 @@
-import React, { useState, useRef } from "react";
+import React, { useRef } from "react";
 import { View, Text, TextInput, StyleSheet } from "react-native";
 import { Input } from "@/components/ui/Input";
-import { Button } from "@/components/ui/Button";
 import { useGameStore } from "@/game/store";
 import type { GuessRules } from "@/game/types";
 import { FONT, SPACE, LABEL_STYLE } from "@/utils/constants";
 import { createThemedStyles } from "@/theme/themedStyles";
 
-interface GuessFormProps {
-  onSubmit: (title: string, artist: string, year?: number) => void;
-  disabled: boolean;
+/** What the active player has typed so far — sent along with the placement */
+export interface GuessDraft {
+  title: string;
+  artist: string;
+  year: string;
 }
 
+export const EMPTY_GUESS_DRAFT: GuessDraft = { title: "", artist: "", year: "" };
+
 /** "1987"-style input → number, anything else → undefined (no year guess) */
-function parseYearGuess(raw: string): number | undefined {
+export function parseYearGuess(raw: string): number | undefined {
   const trimmed = raw.trim();
   if (!/^\d{4}$/.test(trimmed)) return undefined;
   return Number.parseInt(trimmed, 10);
+}
+
+/** True when the draft contains anything worth sending to the host */
+export function guessDraftHasContent(draft: GuessDraft): boolean {
+  return (
+    draft.title.trim().length > 0 ||
+    draft.artist.trim().length > 0 ||
+    parseYearGuess(draft.year) !== undefined
+  );
+}
+
+interface GuessFormProps {
+  draft: GuessDraft;
+  onDraftChange: (draft: GuessDraft) => void;
 }
 
 /** Spells out what THIS game pays for — the difficulty is a per-game rule */
@@ -35,23 +52,16 @@ function describeGuess(rules: GuessRules): string {
   return `${song} = +1★ · ${year} = +1★ extra`;
 }
 
-export function GuessForm({ onSubmit, disabled }: GuessFormProps) {
+/**
+ * The bonus-guess inputs. No submit button on purpose: whatever is typed here
+ * is locked in automatically the moment the song is placed — one less tap, and
+ * the one-guess-per-song rule holds by construction.
+ */
+export function GuessForm({ draft, onDraftChange }: GuessFormProps) {
   const styles = useStyles();
   const rules = useGameStore((s) => s.settings.rules.guess);
-  const [title, setTitle] = useState("");
-  const [artist, setArtist] = useState("");
-  const [year, setYear] = useState("");
   const artistRef = useRef<TextInput>(null);
   const yearRef = useRef<TextInput>(null);
-
-  const yearGuess = parseYearGuess(year);
-  const canSubmit =
-    title.trim().length > 0 || artist.trim().length > 0 || yearGuess !== undefined;
-
-  const handleSubmit = () => {
-    if (!canSubmit) return;
-    onSubmit(title.trim(), artist.trim(), yearGuess);
-  };
 
   return (
     <View style={styles.container}>
@@ -59,8 +69,8 @@ export function GuessForm({ onSubmit, disabled }: GuessFormProps) {
       <Input
         placeholder="Song title"
         label="Guess song title"
-        value={title}
-        onChangeText={setTitle}
+        value={draft.title}
+        onChangeText={(title) => onDraftChange({ ...draft, title })}
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="next"
@@ -70,34 +80,32 @@ export function GuessForm({ onSubmit, disabled }: GuessFormProps) {
         ref={artistRef}
         placeholder="Artist"
         label="Guess artist name"
-        value={artist}
-        onChangeText={setArtist}
+        value={draft.artist}
+        onChangeText={(artist) => onDraftChange({ ...draft, artist })}
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="next"
         onSubmitEditing={() => yearRef.current?.focus()}
       />
       {rules.yearBonus && (
-      <Input
-        ref={yearRef}
-        placeholder={rules.yearTolerance > 0 ? `Year ±${rules.yearTolerance} (+1★)` : "Exact year (+1★)"}
-        label="Guess the exact release year for an extra token"
-        value={year}
-        onChangeText={setYear}
-        keyboardType="number-pad"
-        maxLength={4}
-        returnKeyType="go"
-        onSubmitEditing={handleSubmit}
-      />
+        <Input
+          ref={yearRef}
+          placeholder={
+            rules.yearTolerance > 0
+              ? `Year ±${rules.yearTolerance} (+1★)`
+              : "Exact year (+1★)"
+          }
+          label="Guess the exact release year for an extra token"
+          value={draft.year}
+          onChangeText={(year) => onDraftChange({ ...draft, year })}
+          keyboardType="number-pad"
+          maxLength={4}
+          returnKeyType="done"
+        />
       )}
-      <Text style={styles.hint}>{describeGuess(rules)}</Text>
-      <Button
-        title="Guess"
-        onPress={handleSubmit}
-        variant="secondary"
-        disabled={disabled || !canSubmit}
-        label="Submit guess"
-      />
+      <Text style={styles.hint}>
+        {describeGuess(rules)} · locks in when you place the song
+      </Text>
     </View>
   );
 }

@@ -64,6 +64,8 @@ interface ThemeStore {
   effectFactor: number;
   /** Shader resolution: the single biggest performance lever */
   shaderQualityId: string;
+  /** Red screen pulse during the last seconds of a timed round */
+  timerFlash: boolean;
   /** Sim dials 0..1 (speed / seed density / kernel zoom), mapped at use */
   simSpeedDial: number;
   simDensityDial: number;
@@ -83,6 +85,7 @@ interface ThemeStore {
   setEffectBpm: (bpm: number) => void;
   setEffectFactor: (factor: number) => void;
   setShaderQuality: (id: string) => void;
+  setTimerFlash: (on: boolean) => void;
   setSimDial: (
     key: "simSpeedDial" | "simDensityDial" | "simScaleDial",
     value: number,
@@ -101,6 +104,7 @@ function persist(): void {
     effectBpm,
     effectFactor,
     shaderQualityId,
+    timerFlash,
     simSpeedDial,
     simDensityDial,
     simScaleDial,
@@ -118,6 +122,7 @@ function persist(): void {
       effectBpm,
       effectFactor,
       shaderQualityId,
+      timerFlash,
       simSpeedDial,
       simDensityDial,
       simScaleDial,
@@ -157,6 +162,7 @@ export const useThemeStore = create<ThemeStore>((set, get) => ({
   effectBpm: DEFAULT_EFFECT_BPM,
   effectFactor: 1,
   shaderQualityId: DEFAULT_SHADER_QUALITY_ID,
+  timerFlash: true,
   simSpeedDial: 0.5,
   simDensityDial: 0.5,
   simScaleDial: 0.5,
@@ -284,6 +290,10 @@ export const useThemeStore = create<ThemeStore>((set, get) => ({
     set({ shaderQualityId: id });
     persist();
   },
+  setTimerFlash: (on) => {
+    set({ timerFlash: on === true });
+    persist();
+  },
 }));
 
 /**
@@ -373,6 +383,8 @@ export async function hydrateTheme(): Promise<void> {
           )
             ? (s.shaderQualityId as string)
             : DEFAULT_SHADER_QUALITY_ID,
+          // Default ON — only an explicit false switches the flash off
+          timerFlash: s.timerFlash !== false,
           simSpeedDial: clamp01(s.simSpeedDial),
           simDensityDial: clamp01(s.simDensityDial),
           simScaleDial: clamp01(s.simScaleDial),

@@ -1,16 +1,29 @@
 import React, { useEffect, useRef } from "react";
-import { View, Text, Image, StyleSheet, Animated, Easing, Platform } from "react-native";
+import {
+  View,
+  Text,
+  Image,
+  StyleSheet,
+  Animated,
+  Easing,
+  Platform,
+  useWindowDimensions,
+} from "react-native";
 import { DISPLAY_FONT, FONT, RADIUS, SPACE } from "@/utils/constants";
 import { createThemedStyles, useThemeColors } from "@/theme/themedStyles";
 import type { Song } from "@/game/types";
 
 const NATIVE_DRIVER = Platform.OS !== "web";
 
-const CARD_W = 240;
-const CARD_H = 380;
-// Fixed cover size so title, artist and year always fit below it —
-// at full card width a two-line title used to push the artist off the card
-const COVER_SIZE = 168;
+/**
+ * Two card sizes instead of one fixed 240×380: the compact card kept cutting
+ * off artist/meta once a badge showed up, and a desktop screen has room for a
+ * properly big moment. Cover stays fixed per size so the text below always fits.
+ */
+const CARD_SIZES = {
+  compact: { w: 260, h: 430, cover: 160, title: FONT.size.lg, year: 52 },
+  wide: { w: 360, h: 560, cover: 248, title: FONT.size.xl, year: 68 },
+} as const;
 
 interface RevealCardProps {
   correct: boolean;
@@ -41,6 +54,9 @@ function formatDuration(ms: number): string {
 export function RevealCard({ correct, song, timedOut }: RevealCardProps) {
   const styles = useStyles();
   const COLORS = useThemeColors();
+  const { width: windowWidth } = useWindowDimensions();
+  const size = windowWidth >= 900 ? CARD_SIZES.wide : CARD_SIZES.compact;
+  const wide = size === CARD_SIZES.wide;
   const flip = useRef(new Animated.Value(0)).current;
   const stamp = useRef(new Animated.Value(0)).current;
   const shake = useRef(new Animated.Value(0)).current;
@@ -76,10 +92,16 @@ export function RevealCard({ correct, song, timedOut }: RevealCardProps) {
   const color = correct ? COLORS.success : COLORS.error;
   const label = timedOut ? "TOO SLOW!" : correct ? "CORRECT!" : "WRONG!";
   const flavorBadge = popularityBadge(song.popularity);
-  const metaParts = [
-    song.albumName,
-    song.durationMs !== undefined ? formatDuration(song.durationMs) : null,
-  ].filter(Boolean);
+  // On the big card the album gets its own line — one squeezed line was
+  // exactly the "everything is cut off" complaint
+  const metaParts = (
+    wide
+      ? [song.durationMs !== undefined ? formatDuration(song.durationMs) : null]
+      : [
+          song.albumName,
+          song.durationMs !== undefined ? formatDuration(song.durationMs) : null,
+        ]
+  ).filter(Boolean);
 
   const frontRotate = flip.interpolate({
     inputRange: [0, 1],
@@ -96,7 +118,11 @@ export function RevealCard({ correct, song, timedOut }: RevealCardProps) {
 
   return (
     <Animated.View
-      style={[styles.wrap, { transform: [{ translateX: shakeX }] }]}
+      style={[
+        styles.wrap,
+        { width: size.w, height: size.h },
+        { transform: [{ translateX: shakeX }] },
+      ]}
       accessibilityRole="text"
       accessibilityLabel={`Result: ${label} ${song.name} by ${song.artist}, ${song.year}`}
     >
@@ -122,19 +148,33 @@ export function RevealCard({ correct, song, timedOut }: RevealCardProps) {
         ]}
       >
         {song.imageUrl != null ? (
-          <Image source={{ uri: song.imageUrl }} style={styles.cover} />
+          <Image
+            source={{ uri: song.imageUrl }}
+            style={[styles.cover, { width: size.cover, height: size.cover }]}
+          />
         ) : (
-          <View style={[styles.cover, styles.coverPlaceholder]}>
+          <View
+            style={[
+              styles.cover,
+              styles.coverPlaceholder,
+              { width: size.cover, height: size.cover },
+            ]}
+          >
             <Text style={styles.coverIcon}>♫</Text>
           </View>
         )}
-        <Text style={styles.title} numberOfLines={2}>
+        <Text style={[styles.title, { fontSize: size.title }]} numberOfLines={2}>
           {song.name}
           {song.explicit === true ? "  🅴" : ""}
         </Text>
-        <Text style={styles.artist} numberOfLines={1}>
+        <Text style={styles.artist} numberOfLines={wide ? 2 : 1}>
           {song.artist}
         </Text>
+        {wide && song.albumName != null && (
+          <Text style={styles.meta} numberOfLines={1}>
+            💿 {song.albumName}
+          </Text>
+        )}
         {metaParts.length > 0 && (
           <Text style={styles.meta} numberOfLines={1}>
             {metaParts.join(" · ")}
@@ -145,7 +185,7 @@ export function RevealCard({ correct, song, timedOut }: RevealCardProps) {
             <Text style={styles.flavorText}>{flavorBadge}</Text>
           </View>
         )}
-        <Text style={styles.year}>{song.year}</Text>
+        <Text style={[styles.year, { fontSize: size.year }]}>{song.year}</Text>
 
         <Animated.View
           style={[
@@ -174,8 +214,7 @@ export function RevealCard({ correct, song, timedOut }: RevealCardProps) {
 
 const useStyles = createThemedStyles((COLORS) => StyleSheet.create({
   wrap: {
-    width: CARD_W,
-    height: CARD_H,
+    // Width/height come from CARD_SIZES at render time
     alignSelf: "center",
   },
   face: {
@@ -211,8 +250,7 @@ const useStyles = createThemedStyles((COLORS) => StyleSheet.create({
     fontSize: FONT.size.base,
   },
   cover: {
-    width: COVER_SIZE,
-    height: COVER_SIZE,
+    // Size comes from CARD_SIZES at render time
     borderRadius: RADIUS.md,
     backgroundColor: COLORS.secondary,
     marginBottom: SPACE.lg,
@@ -226,7 +264,6 @@ const useStyles = createThemedStyles((COLORS) => StyleSheet.create({
     color: COLORS.textSecondary,
   },
   title: {
-    fontSize: FONT.size.lg,
     fontWeight: FONT.weight.semibold,
     color: COLORS.textPrimary,
     textAlign: "center",
@@ -261,7 +298,6 @@ const useStyles = createThemedStyles((COLORS) => StyleSheet.create({
   },
   year: {
     fontFamily: DISPLAY_FONT,
-    fontSize: 52,
     color: COLORS.yearText,
     letterSpacing: 2,
     marginTop: "auto",

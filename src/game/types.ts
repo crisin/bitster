@@ -372,6 +372,14 @@ export interface GuessResult {
   artistCorrect: boolean;
   /** null = no year guessed this round */
   yearCorrect: boolean | null;
+  /**
+   * What was actually typed. Only attached by the host at the REVEAL — during
+   * the bitster window the text itself would hand challengers the answer.
+   * Absent from older hosts.
+   */
+  title?: string;
+  artist?: string;
+  year?: number | null;
 }
 
 /**

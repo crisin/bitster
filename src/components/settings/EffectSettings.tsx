@@ -38,6 +38,8 @@ export function EffectSettings() {
   const setEffectSpeed = useThemeStore((s) => s.setEffectSpeed);
   const setEffectBpm = useThemeStore((s) => s.setEffectBpm);
   const setEffectFactor = useThemeStore((s) => s.setEffectFactor);
+  const timerFlash = useThemeStore((s) => s.timerFlash);
+  const setTimerFlash = useThemeStore((s) => s.setTimerFlash);
 
   const taps = useRef<number[]>([]);
   const [tapCount, setTapCount] = useState(0);
@@ -103,6 +105,24 @@ export function EffectSettings() {
           </Text>
         </>
       )}
+
+      {Platform.OS === "web" && <Divider />}
+      <Text style={styles.sectionTitle}>Timer alarm</Text>
+      <View style={styles.chipRow}>
+        <Chip
+          label="🚨 Flash on"
+          selected={timerFlash}
+          onPress={() => setTimerFlash(true)}
+        />
+        <Chip
+          label="Off"
+          selected={!timerFlash}
+          onPress={() => setTimerFlash(false)}
+        />
+      </View>
+      <Text style={styles.hint}>
+        Pulses the screen red for the last 10 seconds of a timed round.
+      </Text>
 
       {animated && (
       <>

@@ -796,6 +796,22 @@ export function validateGameState(v: unknown): GameState | null {
       artistCorrect: v.guessResult.artistCorrect,
       yearCorrect: typeof rawYear === "boolean" ? rawYear : null,
     };
+    // Typed guess text — attached by newer hosts at the reveal only
+    const gTitle = v.guessResult.title;
+    const gArtist = v.guessResult.artist;
+    const gYear = v.guessResult.year;
+    if (gTitle !== undefined) {
+      if (typeof gTitle !== "string" || gTitle.length > 1000) return null;
+      guessResult.title = gTitle;
+    }
+    if (gArtist !== undefined) {
+      if (typeof gArtist !== "string" || gArtist.length > 1000) return null;
+      guessResult.artist = gArtist;
+    }
+    if (gYear !== undefined && gYear !== null) {
+      if (!isFiniteInt(gYear)) return null;
+      guessResult.year = gYear;
+    }
   }
 
   return {

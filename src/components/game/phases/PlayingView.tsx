@@ -1,10 +1,11 @@
 import { AllPlayerTimelines } from "@/components/game/AllPlayerTimelines";
 import { CountdownPill } from "@/components/game/CountdownPill";
-import { GuessForm } from "@/components/game/GuessForm";
+import { GuessForm, type GuessDraft } from "@/components/game/GuessForm";
 import { NowPlaying } from "@/components/game/NowPlaying";
 import { PlayedSongs } from "@/components/game/PlayedSongs";
 import { Stage } from "@/components/game/Stage";
 import { Timeline } from "@/components/game/Timeline";
+import { TurnBanner } from "@/components/game/TurnBanner";
 import { Button } from "@/components/ui/Button";
 import { useGameStore } from "@/game/store";
 import { useCurrentPlayer } from "@/hooks/useCurrentPlayer";
@@ -13,15 +14,23 @@ import { dispatch } from "@/p2p/connection";
 import { useStreamingStore } from "@/streaming/store";
 import { createThemedStyles } from "@/theme/themedStyles";
 import { FONT, SPACE } from "@/utils/constants";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 interface PlayingViewProps {
   selectedGap: number | null;
   onGapSelect: (position: number) => void;
+  /** The bonus guess being typed — owned by the screen, sent with the placement */
+  guessDraft: GuessDraft;
+  onGuessDraftChange: (draft: GuessDraft) => void;
 }
 
-export function PlayingView({ selectedGap, onGapSelect }: PlayingViewProps) {
+export function PlayingView({
+  selectedGap,
+  onGapSelect,
+  guessDraft,
+  onGuessDraftChange,
+}: PlayingViewProps) {
   const styles = useStyles();
   const playedSongs = useGameStore((s) => s.playedSongs);
   const currentSongId = useGameStore((s) => s.currentSongId);
@@ -37,25 +46,6 @@ export function PlayingView({ selectedGap, onGapSelect }: PlayingViewProps) {
   // Tokens of whoever is placing — with pass-and-play that can be a local
   // player on this device, not "me"
   const actingTokens = actsForCurrent ? (currentPlayer?.tokens ?? 0) : 0;
-
-  const [guessSubmitted, setGuessSubmitted] = useState(false);
-
-  // New song (next round or skip) — allow guessing again
-  useEffect(() => {
-    setGuessSubmitted(false);
-  }, [currentSongId]);
-
-  const handleGuess = useCallback(
-    (title: string, artist: string, year?: number) => {
-      if (actingId == null) return;
-      dispatch(
-        { type: "guess-song", payload: { title, artist, year } },
-        { as: actingId },
-      );
-      setGuessSubmitted(true);
-    },
-    [actingId],
-  );
 
   const handleSkipSong = useCallback(() => {
     if (actingId == null) return;
@@ -96,17 +86,11 @@ export function PlayingView({ selectedGap, onGapSelect }: PlayingViewProps) {
 
   const guessPanel = actsForCurrent && (
     <View style={styles.guessPanel}>
-      {!guessSubmitted ? (
-        <GuessForm
-          key={`${currentSongId}-${actingId}`}
-          onSubmit={handleGuess}
-          disabled={false}
-        />
-      ) : (
-        <Text style={styles.guessSubmitted}>
-          Guess locked in! Now place the song in the timeline.
-        </Text>
-      )}
+      <GuessForm
+        key={`${currentSongId}-${actingId}`}
+        draft={guessDraft}
+        onDraftChange={onGuessDraftChange}
+      />
       {/* The reroll can be off entirely, or free — both are real modes */}
       {rules.skip.enabled && actingTokens >= rules.skip.cost && (
         <Button
@@ -130,6 +114,8 @@ export function PlayingView({ selectedGap, onGapSelect }: PlayingViewProps) {
 
   return (
     <View style={styles.container}>
+      <TurnBanner />
+
       {actsForCurrent && isWide ? (
         <View style={styles.splitRow}>
           <View style={styles.splitLeft}>{guessPanel}</View>
@@ -165,13 +151,6 @@ const useStyles = createThemedStyles((COLORS) =>
     guessPanel: {
       width: "100%",
       gap: SPACE.lg,
-    },
-    guessSubmitted: {
-      fontSize: FONT.size.base,
-      color: COLORS.textSecondary,
-      textAlign: "center",
-      fontStyle: "italic",
-      paddingVertical: SPACE.md,
     },
     splitRow: {
       flexDirection: "row",

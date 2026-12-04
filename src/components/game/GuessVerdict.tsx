@@ -44,6 +44,31 @@ export function GuessVerdict({ stage, who }: GuessVerdictProps) {
         : `  +${reward}★`
       : "";
 
+  // The typed text arrives with the reveal broadcast (newer hosts). When it's
+  // there, show WHAT was guessed, not just the verdict marks.
+  const entries: { label: string; text: string; hit: boolean }[] = [];
+  if (guessResult.title !== undefined && guessResult.title !== "") {
+    entries.push({
+      label: "Title",
+      text: `“${guessResult.title}”`,
+      hit: guessResult.titleCorrect,
+    });
+  }
+  if (guessResult.artist !== undefined && guessResult.artist !== "") {
+    entries.push({
+      label: "Artist",
+      text: `“${guessResult.artist}”`,
+      hit: guessResult.artistCorrect,
+    });
+  }
+  if (guessResult.year != null && guessResult.yearCorrect !== null) {
+    entries.push({
+      label: "Year",
+      text: `${guessResult.year}`,
+      hit: guessResult.yearCorrect,
+    });
+  }
+
   return (
     <View
       style={[
@@ -52,11 +77,31 @@ export function GuessVerdict({ stage, who }: GuessVerdictProps) {
       ]}
       accessibilityRole="alert"
     >
-      <Text style={styles.text}>
-        {who ? `${who}: ` : ""}
-        {parts.join("  ")}
-        {stars}
-      </Text>
+      {entries.length > 0 ? (
+        <>
+          <Text style={styles.text}>
+            {who ? `${who}'s guess` : "Your guess"}
+            {stars}
+          </Text>
+          {entries.map((e) => (
+            <View key={e.label} style={styles.entryRow}>
+              <Text style={[styles.entryMark, e.hit ? styles.hit : styles.miss]}>
+                {e.hit ? "✓" : "✗"}
+              </Text>
+              <Text style={styles.entryLabel}>{e.label}</Text>
+              <Text style={styles.entryText} numberOfLines={1}>
+                {e.text}
+              </Text>
+            </View>
+          ))}
+        </>
+      ) : (
+        <Text style={styles.text}>
+          {who ? `${who}: ` : ""}
+          {parts.join("  ")}
+          {stars}
+        </Text>
+      )}
     </View>
   );
 }
@@ -83,6 +128,35 @@ const useStyles = createThemedStyles((COLORS) =>
       color: COLORS.textPrimary,
       textAlign: "center",
       letterSpacing: 0.5,
+    },
+    entryRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: SPACE.sm,
+      marginTop: SPACE.xs,
+    },
+    entryMark: {
+      fontSize: FONT.size.sm,
+      fontWeight: FONT.weight.bold,
+      width: 16,
+      textAlign: "center",
+    },
+    hit: {
+      color: COLORS.success,
+    },
+    miss: {
+      color: COLORS.error,
+    },
+    entryLabel: {
+      fontSize: FONT.size.xs,
+      color: COLORS.textSecondary,
+      width: 42,
+    },
+    entryText: {
+      flexShrink: 1,
+      fontSize: FONT.size.sm,
+      color: COLORS.textPrimary,
+      fontStyle: "italic",
     },
   }),
 );
