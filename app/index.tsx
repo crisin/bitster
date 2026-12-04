@@ -219,6 +219,13 @@ export default function HomeScreen() {
                 )}
               </>
             )}
+
+            <Button
+              title="🌊 Daily Dive"
+              onPress={() => router.push("/daily")}
+              variant="secondary"
+              label="Play today's solo challenge"
+            />
           </View>
 
           <View style={styles.footerRow}>
