@@ -1,6 +1,7 @@
 import {
   EMPTY_GUESS_DRAFT,
   guessDraftHasContent,
+  parseLengthGuess,
   parseYearGuess,
   type GuessDraft,
 } from "@/components/game/GuessForm";
@@ -181,6 +182,7 @@ export default function GameScreen() {
     // No extra "Guess" button: whatever is typed locks in with the placement.
     // Sent first, so the host evaluates it against the same song.
     if (guessDraftHasContent(guessDraft)) {
+      const album = guessDraft.album.trim();
       dispatch(
         {
           type: "guess-song",
@@ -188,6 +190,8 @@ export default function GameScreen() {
             title: guessDraft.title.trim(),
             artist: guessDraft.artist.trim(),
             year: parseYearGuess(guessDraft.year),
+            lengthSec: parseLengthGuess(guessDraft.length),
+            album: album === "" ? undefined : album,
           },
         },
         { as: actingId },

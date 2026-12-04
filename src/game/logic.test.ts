@@ -687,7 +687,7 @@ describe("evaluateGuess — fuzzy matching", () => {
 
   it("is worth 1 token when both title and artist are correct", () => {
     const room = makeRoomWithSong("Blinding Lights", "The Weeknd");
-    const result = evaluateGuess(room, "Blinding Lights", "The Weeknd");
+    const result = evaluateGuess(room, { title: "Blinding Lights", artist: "The Weeknd" });
     expect(result.titleCorrect).toBe(true);
     expect(result.artistCorrect).toBe(true);
     expect(result.yearCorrect).toBeNull(); // no year guessed
@@ -701,7 +701,7 @@ describe("evaluateGuess — fuzzy matching", () => {
 
   it("is worth 0 tokens when only the title is correct", () => {
     const room = makeRoomWithSong("Blinding Lights", "The Weeknd");
-    const result = evaluateGuess(room, "Blinding Lights", "Drake");
+    const result = evaluateGuess(room, { title: "Blinding Lights", artist: "Drake" });
     expect(result.titleCorrect).toBe(true);
     expect(result.artistCorrect).toBe(false);
     expect(guessReward(result, DEFAULT_RULES.guess)).toBe(0);
@@ -709,37 +709,37 @@ describe("evaluateGuess — fuzzy matching", () => {
 
   it("pays an extra token for the exact year", () => {
     const room = makeRoomWithSong("Blinding Lights", "The Weeknd");
-    const result = evaluateGuess(room, "Blinding Lights", "The Weeknd", 2000);
+    const result = evaluateGuess(room, { title: "Blinding Lights", artist: "The Weeknd", year: 2000 });
     expect(result.yearCorrect).toBe(true);
     expect(guessReward(result, DEFAULT_RULES.guess)).toBe(2);
     // Wrong year: no extra token, everything else unaffected
-    const wrongYear = evaluateGuess(room, "Blinding Lights", "The Weeknd", 1999);
+    const wrongYear = evaluateGuess(room, { title: "Blinding Lights", artist: "The Weeknd", year: 1999 });
     expect(wrongYear.yearCorrect).toBe(false);
     expect(guessReward(wrongYear, DEFAULT_RULES.guess)).toBe(1);
     // Year-only sniping works too
-    const yearOnly = evaluateGuess(room, "", "", 2000);
+    const yearOnly = evaluateGuess(room, { title: "", artist: "", year: 2000 });
     expect(guessReward(yearOnly, DEFAULT_RULES.guess)).toBe(1);
   });
 
   it("matches single artist from multi-artist credit", () => {
     const room = makeRoomWithSong("Song", "Drake, Future, Young Thug");
-    expect(evaluateGuess(room, "Song", "Drake").artistCorrect).toBe(
+    expect(evaluateGuess(room, { title: "Song", artist: "Drake" }).artistCorrect).toBe(
       true,
     );
-    expect(evaluateGuess(room, "Song", "Future").artistCorrect).toBe(
+    expect(evaluateGuess(room, { title: "Song", artist: "Future" }).artistCorrect).toBe(
       true,
     );
     expect(
-      evaluateGuess(room, "Song", "Young Thug").artistCorrect,
+      evaluateGuess(room, { title: "Song", artist: "Young Thug" }).artistCorrect,
     ).toBe(true);
   });
 
   it("matches artist from feat. credit", () => {
     const room = makeRoomWithSong("Song", "Eminem feat. Rihanna");
-    expect(evaluateGuess(room, "Song", "Eminem").artistCorrect).toBe(
+    expect(evaluateGuess(room, { title: "Song", artist: "Eminem" }).artistCorrect).toBe(
       true,
     );
-    expect(evaluateGuess(room, "Song", "Rihanna").artistCorrect).toBe(
+    expect(evaluateGuess(room, { title: "Song", artist: "Rihanna" }).artistCorrect).toBe(
       true,
     );
   });
@@ -748,20 +748,20 @@ describe("evaluateGuess — fuzzy matching", () => {
     const room = makeRoomWithSong("Song", "Eminem ft. Rihanna");
     // "Eminem Rihanna" normalizes to "eminemrihanna" which contains "eminem"
     expect(
-      evaluateGuess(room, "Song", "Eminem Rihanna").artistCorrect,
+      evaluateGuess(room, { title: "Song", artist: "Eminem Rihanna" }).artistCorrect,
     ).toBe(true);
   });
 
   it("matches slash-separated multi-artist guess", () => {
     const room = makeRoomWithSong("Song", "Eminem ft. Rihanna");
     expect(
-      evaluateGuess(room, "Song", "eminem/rihanna").artistCorrect,
+      evaluateGuess(room, { title: "Song", artist: "eminem/rihanna" }).artistCorrect,
     ).toBe(true);
   });
 
   it("is case insensitive", () => {
     const room = makeRoomWithSong("Blinding Lights", "The Weeknd");
-    const result = evaluateGuess(room, "blinding lights", "the weeknd");
+    const result = evaluateGuess(room, { title: "blinding lights", artist: "the weeknd" });
     expect(result.titleCorrect).toBe(true);
     expect(result.artistCorrect).toBe(true);
   });
@@ -769,59 +769,59 @@ describe("evaluateGuess — fuzzy matching", () => {
   it("forgives small typos in longer titles", () => {
     const room = makeRoomWithSong("Bohemian Rhapsody", "Queen");
     expect(
-      evaluateGuess(room, "Bohemian Rapsody", "Queen").titleCorrect,
+      evaluateGuess(room, { title: "Bohemian Rapsody", artist: "Queen" }).titleCorrect,
     ).toBe(true);
     expect(
-      evaluateGuess(room, "Bohemien Rapsody", "Queen").titleCorrect,
+      evaluateGuess(room, { title: "Bohemien Rapsody", artist: "Queen" }).titleCorrect,
     ).toBe(true);
   });
 
   it("forgives transposed letters", () => {
     const room = makeRoomWithSong("Blinding Lights", "The Weeknd");
     expect(
-      evaluateGuess(room, "Blidning Lights", "Teh Weeknd")
+      evaluateGuess(room, { title: "Blidning Lights", artist: "Teh Weeknd" })
         .titleCorrect,
     ).toBe(true);
     expect(
-      evaluateGuess(room, "Blidning Lights", "Teh Weeknd")
+      evaluateGuess(room, { title: "Blidning Lights", artist: "Teh Weeknd" })
         .artistCorrect,
     ).toBe(true);
   });
 
   it("forgives typos in artist names", () => {
     const room = makeRoomWithSong("Song", "Nirvana");
-    expect(evaluateGuess(room, "Song", "Nirvna").artistCorrect).toBe(
+    expect(evaluateGuess(room, { title: "Song", artist: "Nirvna" }).artistCorrect).toBe(
       true,
     );
     expect(
-      evaluateGuess(room, "Song", "Nirvanna").artistCorrect,
+      evaluateGuess(room, { title: "Song", artist: "Nirvanna" }).artistCorrect,
     ).toBe(true);
   });
 
   it("keeps short titles strict — no tolerance under 5 characters", () => {
     const room = makeRoomWithSong("Yo", "Artist Somebody");
     expect(
-      evaluateGuess(room, "No", "Artist Somebody").titleCorrect,
+      evaluateGuess(room, { title: "No", artist: "Artist Somebody" }).titleCorrect,
     ).toBe(false);
   });
 
   it("does not match a genuinely different title", () => {
     const room = makeRoomWithSong("Hello", "Adele");
-    expect(evaluateGuess(room, "Hollow", "Adele").titleCorrect).toBe(
+    expect(evaluateGuess(room, { title: "Hollow", artist: "Adele" }).titleCorrect).toBe(
       false,
     );
     expect(
-      evaluateGuess(room, "Wonderwall", "Adele").titleCorrect,
+      evaluateGuess(room, { title: "Wonderwall", artist: "Adele" }).titleCorrect,
     ).toBe(false);
   });
 
   it("does not stretch tolerance across large length differences", () => {
     const room = makeRoomWithSong("Smells Like Teen Spirit", "Nirvana");
     expect(
-      evaluateGuess(room, "Smells", "Nirvana").titleCorrect,
+      evaluateGuess(room, { title: "Smells", artist: "Nirvana" }).titleCorrect,
     ).toBe(false);
     expect(
-      evaluateGuess(room, "Smels Like Teen Spirit", "Nirvana")
+      evaluateGuess(room, { title: "Smels Like Teen Spirit", artist: "Nirvana" })
         .titleCorrect,
     ).toBe(true);
   });
@@ -829,7 +829,7 @@ describe("evaluateGuess — fuzzy matching", () => {
   it("strips remix suffix from title", () => {
     const room = makeRoomWithSong("Blinding Lights (Remix)", "The Weeknd");
     expect(
-      evaluateGuess(room, "Blinding Lights", "The Weeknd")
+      evaluateGuess(room, { title: "Blinding Lights", artist: "The Weeknd" })
         .titleCorrect,
     ).toBe(true);
   });
@@ -837,13 +837,13 @@ describe("evaluateGuess — fuzzy matching", () => {
   it("strips feat. from title", () => {
     const room = makeRoomWithSong("HUMBLE. (feat. Someone)", "Kendrick Lamar");
     expect(
-      evaluateGuess(room, "HUMBLE", "Kendrick Lamar").titleCorrect,
+      evaluateGuess(room, { title: "HUMBLE", artist: "Kendrick Lamar" }).titleCorrect,
     ).toBe(true);
   });
 
   it("strips dash-suffix from title", () => {
     const room = makeRoomWithSong("Song - Remastered 2021", "Artist");
-    expect(evaluateGuess(room, "Song", "Artist").titleCorrect).toBe(
+    expect(evaluateGuess(room, { title: "Song", artist: "Artist" }).titleCorrect).toBe(
       true,
     );
   });
@@ -851,21 +851,123 @@ describe("evaluateGuess — fuzzy matching", () => {
   it("handles ß vs ss", () => {
     const room = makeRoomWithSong("Straße", "Artist");
     expect(
-      evaluateGuess(room, "Strasse", "Artist").titleCorrect,
+      evaluateGuess(room, { title: "Strasse", artist: "Artist" }).titleCorrect,
     ).toBe(true);
   });
 
   it("handles diacritics", () => {
     const room = makeRoomWithSong("Déjà Vu", "Artist");
     expect(
-      evaluateGuess(room, "Deja Vu", "Artist").titleCorrect,
+      evaluateGuess(room, { title: "Deja Vu", artist: "Artist" }).titleCorrect,
     ).toBe(true);
   });
 
   it("rejects empty guess", () => {
     const room = makeRoomWithSong("Song", "Artist");
-    expect(evaluateGuess(room, "", "").titleCorrect).toBe(false);
-    expect(evaluateGuess(room, "", "").artistCorrect).toBe(false);
+    expect(evaluateGuess(room, { title: "", artist: "" }).titleCorrect).toBe(false);
+    expect(evaluateGuess(room, { title: "", artist: "" }).artistCorrect).toBe(false);
+  });
+});
+
+describe("evaluateGuess — length and album categories", () => {
+  function makeRoom(song: Partial<Song> = {}): Room {
+    let room = makeTestRoom();
+    room = startGame(room, []);
+    return {
+      ...room,
+      settings: {
+        ...room.settings,
+        rules: {
+          ...room.settings.rules,
+          guess: {
+            ...room.settings.rules.guess,
+            lengthBonus: true,
+            lengthToleranceSec: 10,
+            albumBonus: true,
+          },
+        },
+      },
+      currentSong: {
+        id: "test",
+        uri: "test:1",
+        name: "Thriller",
+        artist: "Michael Jackson",
+        year: 1982,
+        durationMs: 357_000, // 5:57
+        albumName: "Thriller",
+        ...song,
+      },
+    };
+  }
+
+  it("judges the length against the tolerance in seconds", () => {
+    const room = makeRoom();
+    const close = evaluateGuess(room, { title: "", artist: "", lengthSec: 350 });
+    expect(close.lengthCorrect).toBe(true);
+    const off = evaluateGuess(room, { title: "", artist: "", lengthSec: 340 });
+    expect(off.lengthCorrect).toBe(false);
+  });
+
+  it("returns null for the length when nothing was guessed or the song has no duration", () => {
+    const room = makeRoom();
+    expect(evaluateGuess(room, { title: "", artist: "" }).lengthCorrect).toBeNull();
+    const noDuration = makeRoom({ durationMs: undefined });
+    expect(
+      evaluateGuess(noDuration, { title: "", artist: "", lengthSec: 357 })
+        .lengthCorrect,
+    ).toBeNull();
+  });
+
+  it("matches the album fuzzily, edition suffixes stripped", () => {
+    const room = makeRoom({ albumName: "Thriller (25th Anniversary Edition)" });
+    expect(
+      evaluateGuess(room, { title: "", artist: "", album: "Thriller" })
+        .albumCorrect,
+    ).toBe(true);
+    expect(
+      evaluateGuess(room, { title: "", artist: "", album: "Bad" }).albumCorrect,
+    ).toBe(false);
+  });
+
+  it("returns null for the album when nothing was guessed or the song has no album", () => {
+    const room = makeRoom();
+    expect(evaluateGuess(room, { title: "", artist: "" }).albumCorrect).toBeNull();
+    expect(
+      evaluateGuess(room, { title: "", artist: "", album: "   " }).albumCorrect,
+    ).toBeNull();
+    const noAlbum = makeRoom({ albumName: undefined });
+    expect(
+      evaluateGuess(noAlbum, { title: "", artist: "", album: "Thriller" })
+        .albumCorrect,
+    ).toBeNull();
+  });
+
+  it("pays one token per enabled bonus category, up to the full house of four", () => {
+    const room = makeRoom();
+    const rules = room.settings.rules.guess;
+    const full = evaluateGuess(room, {
+      title: "Thriller",
+      artist: "Michael Jackson",
+      year: 1982,
+      lengthSec: 357,
+      album: "Thriller",
+    });
+    expect(guessReward(full, rules)).toBe(4);
+  });
+
+  it("pays nothing for a category that is switched off, even when it is right", () => {
+    const room = makeRoom();
+    const result = evaluateGuess(room, {
+      title: "",
+      artist: "",
+      lengthSec: 357,
+      album: "Thriller",
+    });
+    expect(result.lengthCorrect).toBe(true);
+    expect(result.albumCorrect).toBe(true);
+    // DEFAULT_RULES has both categories off — the verdict stays, the payout goes
+    expect(guessReward(result, DEFAULT_RULES.guess)).toBe(0);
+    expect(guessReward(result, room.settings.rules.guess)).toBe(2);
   });
 });
 
@@ -934,14 +1036,19 @@ describe("round log", () => {
         title: "x".repeat(200),
         artist: "  Artist  ",
         year: 1985,
+        lengthSec: null,
+        album: "  The Album  ",
         titleCorrect: false,
         artistCorrect: true,
         yearCorrect: true,
+        lengthCorrect: null,
+        albumCorrect: null,
         tokens: 1,
       },
     });
     expect(room.rounds[0].guess?.title.length).toBe(MAX_GUESS_TEXT);
     expect(room.rounds[0].guess?.artist).toBe("Artist");
+    expect(room.rounds[0].guess?.album).toBe("The Album");
     expect(room.rounds[0].placeMs).toBeNull();
   });
 
@@ -1140,41 +1247,41 @@ describe("difficulty rules", () => {
 
   it("pays for half a guess on 'either', but not on 'both'", () => {
     const easy = roomWithRules({
-      guess: { require: "either", yearBonus: true, yearTolerance: 0 },
+      guess: { ...DEFAULT_RULES.guess, require: "either", yearBonus: true, yearTolerance: 0 },
     });
-    const halfRight = evaluateGuess(easy, "Blinding Lights", "Drake");
+    const halfRight = evaluateGuess(easy, { title: "Blinding Lights", artist: "Drake" });
     expect(guessReward(halfRight, easy.settings.rules.guess)).toBe(1);
     expect(guessReward(halfRight, DEFAULT_RULES.guess)).toBe(0);
   });
 
   it("honours title-only and artist-only difficulties", () => {
     const titleOnly = roomWithRules({
-      guess: { require: "title", yearBonus: false, yearTolerance: 0 },
+      guess: { ...DEFAULT_RULES.guess, require: "title", yearBonus: false, yearTolerance: 0 },
     });
-    const result = evaluateGuess(titleOnly, "Blinding Lights", "Nobody");
+    const result = evaluateGuess(titleOnly, { title: "Blinding Lights", artist: "Nobody" });
     expect(guessReward(result, titleOnly.settings.rules.guess)).toBe(1);
 
     const artistOnly = roomWithRules({
-      guess: { require: "artist", yearBonus: false, yearTolerance: 0 },
+      guess: { ...DEFAULT_RULES.guess, require: "artist", yearBonus: false, yearTolerance: 0 },
     });
-    const other = evaluateGuess(artistOnly, "Wrong", "The Weeknd");
+    const other = evaluateGuess(artistOnly, { title: "Wrong", artist: "The Weeknd" });
     expect(guessReward(other, artistOnly.settings.rules.guess)).toBe(1);
   });
 
   it("lets the year be off by the configured tolerance", () => {
     const lenient = roomWithRules({
-      guess: { require: "both", yearBonus: true, yearTolerance: 2 },
+      guess: { ...DEFAULT_RULES.guess, require: "both", yearBonus: true, yearTolerance: 2 },
     });
-    expect(evaluateGuess(lenient, "", "", 2002).yearCorrect).toBe(true);
-    expect(evaluateGuess(lenient, "", "", 1998).yearCorrect).toBe(true);
-    expect(evaluateGuess(lenient, "", "", 2003).yearCorrect).toBe(false);
+    expect(evaluateGuess(lenient, { title: "", artist: "", year: 2002 }).yearCorrect).toBe(true);
+    expect(evaluateGuess(lenient, { title: "", artist: "", year: 1998 }).yearCorrect).toBe(true);
+    expect(evaluateGuess(lenient, { title: "", artist: "", year: 2003 }).yearCorrect).toBe(false);
   });
 
   it("pays nothing for the year when the bonus is switched off", () => {
     const noBonus = roomWithRules({
-      guess: { require: "both", yearBonus: false, yearTolerance: 0 },
+      guess: { ...DEFAULT_RULES.guess, require: "both", yearBonus: false, yearTolerance: 0 },
     });
-    const result = evaluateGuess(noBonus, "Blinding Lights", "The Weeknd", 2000);
+    const result = evaluateGuess(noBonus, { title: "Blinding Lights", artist: "The Weeknd", year: 2000 });
     // The verdict still says "right" — only the payout is gone
     expect(result.yearCorrect).toBe(true);
     expect(guessReward(result, noBonus.settings.rules.guess)).toBe(1);

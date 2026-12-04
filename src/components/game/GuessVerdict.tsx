@@ -5,6 +5,13 @@ import { FONT, RADIUS, SPACE } from "@/utils/constants";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 
+/** 225 → "3:45" — lengths are read as track times, not raw seconds */
+export function formatLength(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
 interface GuessVerdictProps {
   /**
    * "pending": the window — reward not paid yet, phrased as a promise.
@@ -37,6 +44,12 @@ export function GuessVerdict({ stage, who }: GuessVerdictProps) {
   if (guessResult.yearCorrect !== null) {
     parts.push(guessResult.yearCorrect ? "✓ Year" : "✗ Year");
   }
+  if (guessResult.lengthCorrect != null) {
+    parts.push(guessResult.lengthCorrect ? "✓ Length" : "✗ Length");
+  }
+  if (guessResult.albumCorrect != null) {
+    parts.push(guessResult.albumCorrect ? "✓ Album" : "✗ Album");
+  }
   const stars =
     reward > 0
       ? stage === "pending"
@@ -66,6 +79,24 @@ export function GuessVerdict({ stage, who }: GuessVerdictProps) {
       label: "Year",
       text: `${guessResult.year}`,
       hit: guessResult.yearCorrect,
+    });
+  }
+  if (guessResult.lengthSec != null && guessResult.lengthCorrect != null) {
+    entries.push({
+      label: "Length",
+      text: formatLength(guessResult.lengthSec),
+      hit: guessResult.lengthCorrect,
+    });
+  }
+  if (
+    guessResult.album !== undefined &&
+    guessResult.album !== "" &&
+    guessResult.albumCorrect != null
+  ) {
+    entries.push({
+      label: "Album",
+      text: `“${guessResult.album}”`,
+      hit: guessResult.albumCorrect,
     });
   }
 

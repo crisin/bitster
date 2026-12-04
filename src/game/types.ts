@@ -83,6 +83,12 @@ export interface GuessRules {
    * (see P4 in PLAN.md) rather than wrong in the player's head.
    */
   yearTolerance: number;
+  /** Song-length bonus: guess the duration within the tolerance = +1★ */
+  lengthBonus: boolean;
+  /** Seconds the length guess may be off and still count */
+  lengthToleranceSec: number;
+  /** Album bonus: name the album = +1★ (fuzzy, like the title) */
+  albumBonus: boolean;
 }
 
 export interface SkipRules {
@@ -115,10 +121,14 @@ export const WIN_SCORE_OPTIONS = [5, 8, 10, 15, 20] as const;
 export const START_TOKEN_OPTIONS = [0, 1, 2, 3, 4] as const;
 export const SKIP_COST_OPTIONS = [0, 1, 2] as const;
 export const YEAR_TOLERANCE_OPTIONS = [0, 1, 2, 3, 5] as const;
+export const LENGTH_TOLERANCE_OPTIONS = [3, 5, 10, 15] as const;
 /** Nobody needs a 12-token bankroll; the cap is what the wire enforces */
 export const MAX_START_TOKENS = 10;
 export const MAX_SKIP_COST = 5;
 export const MAX_YEAR_TOLERANCE = 25;
+export const MAX_LENGTH_TOLERANCE_SEC = 60;
+/** Sanity bound for a length guess on the wire — 2h covers any song */
+export const MAX_GUESS_LENGTH_SEC = 7200;
 
 export const DEFAULT_RULES: GameRules = {
   buzz: {
@@ -137,6 +147,9 @@ export const DEFAULT_RULES: GameRules = {
     require: "both",
     yearBonus: true,
     yearTolerance: 0,
+    lengthBonus: false,
+    lengthToleranceSec: 10,
+    albumBonus: false,
   },
   tokens: {
     start: 2,
@@ -227,9 +240,15 @@ export interface RoundGuess {
   artist: string;
   /** null = no year guessed this round */
   year: number | null;
+  /** Guessed song length in seconds — null = not guessed (or rule off) */
+  lengthSec: number | null;
+  /** Guessed album name, trimmed to MAX_GUESS_TEXT — "" = not guessed */
+  album: string;
   titleCorrect: boolean;
   artistCorrect: boolean;
   yearCorrect: boolean | null;
+  lengthCorrect: boolean | null;
+  albumCorrect: boolean | null;
   /** Tokens actually awarded (0 when the round never reached the reveal) */
   tokens: number;
 }
@@ -251,7 +270,13 @@ export interface RoundBuzz {
  * earned by guessing — and `delta` says which, so a reader never has to know
  * the sign convention of each reason.
  */
-export type TokenReason = "guess-song" | "guess-year" | "skip" | "buzz";
+export type TokenReason =
+  | "guess-song"
+  | "guess-year"
+  | "guess-length"
+  | "guess-album"
+  | "skip"
+  | "buzz";
 
 export interface RoundToken {
   playerId: string;
@@ -372,6 +397,10 @@ export interface GuessResult {
   artistCorrect: boolean;
   /** null = no year guessed this round */
   yearCorrect: boolean | null;
+  /** null = no length guessed, rule off, or the song has no duration */
+  lengthCorrect: boolean | null;
+  /** null = no album guessed, rule off, or the song has no album name */
+  albumCorrect: boolean | null;
   /**
    * What was actually typed. Only attached by the host at the REVEAL — during
    * the bitster window the text itself would hand challengers the answer.
@@ -380,6 +409,8 @@ export interface GuessResult {
   title?: string;
   artist?: string;
   year?: number | null;
+  lengthSec?: number | null;
+  album?: string;
 }
 
 /**

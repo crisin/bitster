@@ -1616,7 +1616,7 @@ describe("HostSession — game modes", () => {
         payload: {
           rules: {
             ...DEFAULT_RULES,
-            guess: { require: "either", yearBonus: true, yearTolerance: 2 },
+            guess: { ...DEFAULT_RULES.guess, require: "either", yearBonus: true, yearTolerance: 2 },
           },
         },
       },
@@ -1645,6 +1645,124 @@ describe("HostSession — game modes", () => {
       "guess-song",
       "guess-year",
     ]);
+    session.destroy();
+  });
+
+  it("pays the length and album bonuses when those categories are on", async () => {
+    registerFixedTrackProvider({
+      id: "t1",
+      uri: "spotify:track:t1",
+      name: "Blue Monday",
+      artist: "New Order",
+      year: 1983,
+      durationMs: 225_000,
+      albumName: "Power, Corruption & Lies",
+    });
+    const session = makeSession();
+    await session.handleAction(
+      {
+        type: "update-settings",
+        payload: {
+          rules: {
+            ...DEFAULT_RULES,
+            guess: {
+              ...DEFAULT_RULES.guess,
+              lengthBonus: true,
+              lengthToleranceSec: 10,
+              albumBonus: true,
+            },
+          },
+        },
+      },
+      "host-1",
+    );
+    await startPlaylistGame(session);
+    const before = lastBroadcastState().players.find(
+      (p) => p.id === "host-1",
+    )!.tokens;
+
+    await session.handleAction(
+      {
+        type: "guess-song",
+        payload: {
+          title: "Blue Monday",
+          artist: "New Order",
+          // 230s against a 225s track — inside the ±10s tolerance
+          lengthSec: 230,
+          // Edition suffix must not spoil a right answer (fuzzy like the title)
+          album: "Power, Corruption & Lies (Remastered)",
+        },
+      },
+      "host-1",
+    );
+    // Nothing is awarded before the reveal — the token count would leak it
+    expect(
+      lastBroadcastState().players.find((p) => p.id === "host-1")?.tokens,
+    ).toBe(before);
+
+    await session.handleAction(
+      { type: "place-song", payload: { position: 0 } },
+      "host-1",
+    );
+    await finishViaRematch(session);
+
+    const round = lastRecap()!.rounds[0];
+    expect(round.tokens.map((t) => t.reason)).toEqual([
+      "guess-song",
+      "guess-length",
+      "guess-album",
+    ]);
+    expect(round.guess?.tokens).toBe(3);
+    expect(round.guess?.lengthSec).toBe(230);
+    expect(round.guess?.lengthCorrect).toBe(true);
+    expect(round.guess?.albumCorrect).toBe(true);
+    session.destroy();
+  });
+
+  it("pays no length bonus when the guess is outside the tolerance", async () => {
+    registerFixedTrackProvider({
+      id: "t1",
+      uri: "spotify:track:t1",
+      name: "Blue Monday",
+      artist: "New Order",
+      year: 1983,
+      durationMs: 225_000,
+    });
+    const session = makeSession();
+    await session.handleAction(
+      {
+        type: "update-settings",
+        payload: {
+          rules: {
+            ...DEFAULT_RULES,
+            guess: {
+              ...DEFAULT_RULES.guess,
+              lengthBonus: true,
+              lengthToleranceSec: 5,
+            },
+          },
+        },
+      },
+      "host-1",
+    );
+    await startPlaylistGame(session);
+    await session.handleAction(
+      {
+        type: "guess-song",
+        payload: { title: "", artist: "", lengthSec: 240 },
+      },
+      "host-1",
+    );
+    await session.handleAction(
+      { type: "place-song", payload: { position: 0 } },
+      "host-1",
+    );
+    await finishViaRematch(session);
+
+    const round = lastRecap()!.rounds[0];
+    expect(round.guess?.lengthCorrect).toBe(false);
+    expect(round.guess?.tokens).toBe(0);
+    expect(round.tokens).toEqual([]);
     session.destroy();
   });
 });

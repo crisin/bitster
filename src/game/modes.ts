@@ -128,6 +128,9 @@ function sameRules(a: GameRules, b: GameRules): boolean {
     a.guess.require === b.guess.require &&
     a.guess.yearBonus === b.guess.yearBonus &&
     a.guess.yearTolerance === b.guess.yearTolerance &&
+    a.guess.lengthBonus === b.guess.lengthBonus &&
+    a.guess.lengthToleranceSec === b.guess.lengthToleranceSec &&
+    a.guess.albumBonus === b.guess.albumBonus &&
     a.tokens.start === b.tokens.start
   );
 }
@@ -163,6 +166,12 @@ export function describeRules(settings: GameSettings): string[] {
         ? `year ±${r.guess.yearTolerance} = +1★`
         : "exact year = +1★",
     );
+  }
+  if (r.guess.lengthBonus) {
+    parts.push(`length ±${r.guess.lengthToleranceSec}s = +1★`);
+  }
+  if (r.guess.albumBonus) {
+    parts.push("album = +1★");
   }
   parts.push(
     r.buzz.enabled ? `bitster ${r.buzz.timerSeconds}s` : "no bitster",

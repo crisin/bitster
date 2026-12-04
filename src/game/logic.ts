@@ -449,6 +449,7 @@ export function appendRound(
         ...record.guess,
         title: record.guess.title.trim().slice(0, MAX_GUESS_TEXT),
         artist: record.guess.artist.trim().slice(0, MAX_GUESS_TEXT),
+        album: record.guess.album.trim().slice(0, MAX_GUESS_TEXT),
       }
     : null;
 
@@ -839,29 +840,52 @@ function checkArtistMatch(guess: string, actual: string): boolean {
   return false;
 }
 
+/** Everything a guess can carry — all parts beyond title/artist are optional */
+export interface GuessInput {
+  title: string;
+  artist: string;
+  year?: number;
+  /** Guessed song length in seconds */
+  lengthSec?: number;
+  album?: string;
+}
+
 /**
  * Pure guess evaluation — no state change. Token rewards (+1 for title AND
- * artist, +1 extra for the exact year) are applied by the host AT REVEAL via
+ * artist, +1 extra per bonus category) are applied by the host AT REVEAL via
  * awardTokens, so the broadcast token count can't leak the verdict early.
  */
-export function evaluateGuess(
-  room: Room,
-  guessTitle: string,
-  guessArtist: string,
-  guessYear?: number,
-): GuessResult {
+export function evaluateGuess(room: Room, guess: GuessInput): GuessResult {
   if (!room.currentSong) throw new Error("No current song");
+  const song = room.currentSong;
+  const rules = room.settings.rules.guess;
 
-  const titleCorrect = checkTitleMatch(guessTitle, room.currentSong.name);
-  const artistCorrect = checkArtistMatch(guessArtist, room.currentSong.artist);
+  const titleCorrect = checkTitleMatch(guess.title, song.name);
+  const artistCorrect = checkArtistMatch(guess.artist, song.artist);
   // Tolerance is a rule, not a fudge factor: at 0 this is an exact match
-  const tolerance = Math.max(0, room.settings.rules.guess.yearTolerance);
+  const tolerance = Math.max(0, rules.yearTolerance);
   const yearCorrect =
-    guessYear === undefined
+    guess.year === undefined
       ? null
-      : Math.abs(guessYear - room.currentSong.year) <= tolerance;
+      : Math.abs(guess.year - song.year) <= tolerance;
 
-  return { titleCorrect, artistCorrect, yearCorrect };
+  // Length: null when nothing was guessed OR the song carries no duration —
+  // a verdict against missing data would be a coin flip, not a judgement
+  const lengthCorrect =
+    guess.lengthSec === undefined || song.durationMs === undefined
+      ? null
+      : Math.abs(guess.lengthSec - Math.round(song.durationMs / 1000)) <=
+        Math.max(0, rules.lengthToleranceSec);
+
+  // Album: fuzzy like the title — edition suffixes ("Deluxe", "(Remastered)")
+  // must not turn a right answer wrong
+  const albumGuess = guess.album?.trim() ?? "";
+  const albumCorrect =
+    albumGuess === "" || song.albumName === undefined
+      ? null
+      : checkTitleMatch(albumGuess, song.albumName);
+
+  return { titleCorrect, artistCorrect, yearCorrect, lengthCorrect, albumCorrect };
 }
 
 /** True when the guessed parts satisfy the configured difficulty */
@@ -883,12 +907,14 @@ export function guessSongCorrect(
 
 /**
  * Tokens a guess is worth under the current rules: one for the song (whatever
- * the difficulty demands of it) and one more for the year.
+ * the difficulty demands of it) and one more per enabled bonus category.
  */
 export function guessReward(result: GuessResult, rules: GuessRules): number {
   return (
     (guessSongCorrect(result, rules) ? 1 : 0) +
-    (rules.yearBonus && result.yearCorrect === true ? 1 : 0)
+    (rules.yearBonus && result.yearCorrect === true ? 1 : 0) +
+    (rules.lengthBonus && result.lengthCorrect === true ? 1 : 0) +
+    (rules.albumBonus && result.albumCorrect === true ? 1 : 0)
   );
 }
 

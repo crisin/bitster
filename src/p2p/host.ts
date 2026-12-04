@@ -102,6 +102,8 @@ export class HostSession {
     title: string;
     artist: string;
     year: number | null;
+    lengthSec: number | null;
+    album: string;
   } | null = null;
   private gameStartedAt = 0;
   private roundStartedAt = 0;
@@ -195,7 +197,16 @@ export class HostSession {
     this.pendingGuessBy = snapshot.pendingGuessBy;
     this.pendingBuzzPosition = snapshot.pendingBuzzPosition;
     this.pendingPosition = snapshot.pendingPosition;
-    this.pendingGuessText = snapshot.pendingGuessText;
+    // Snapshots from before the bonus categories lack the new fields
+    this.pendingGuessText = snapshot.pendingGuessText
+      ? {
+          title: snapshot.pendingGuessText.title,
+          artist: snapshot.pendingGuessText.artist,
+          year: snapshot.pendingGuessText.year,
+          lengthSec: snapshot.pendingGuessText.lengthSec ?? null,
+          album: snapshot.pendingGuessText.album ?? "",
+        }
+      : null;
     this.gameStartedAt = snapshot.gameStartedAt;
     this.roundStartedAt = snapshot.roundStartedAt;
     this.roundRecorded = snapshot.roundRecorded;
@@ -755,15 +766,17 @@ export class HostSession {
             this.sendError("Already guessed this round", fromPeerId);
             return;
           }
-          const guessResult = logic.evaluateGuess(
-            this.room,
-            action.payload.title,
-            action.payload.artist,
-            action.payload.year,
-          );
+          const guessResult = logic.evaluateGuess(this.room, {
+            title: action.payload.title,
+            artist: action.payload.artist,
+            year: action.payload.year,
+            lengthSec: action.payload.lengthSec,
+            album: action.payload.album,
+          });
           logger.debug(
             "p2p",
-            `guess result: title=${guessResult.titleCorrect}, artist=${guessResult.artistCorrect}, year=${guessResult.yearCorrect}`,
+            `guess result: title=${guessResult.titleCorrect}, artist=${guessResult.artistCorrect}, ` +
+              `year=${guessResult.yearCorrect}, length=${guessResult.lengthCorrect}, album=${guessResult.albumCorrect}`,
           );
           // Store result — feedback AND token reward land at reveal, so the
           // broadcast token count can't leak the verdict early
@@ -773,6 +786,8 @@ export class HostSession {
             title: action.payload.title.trim().slice(0, MAX_GUESS_TEXT),
             artist: action.payload.artist.trim().slice(0, MAX_GUESS_TEXT),
             year: action.payload.year ?? null,
+            lengthSec: action.payload.lengthSec ?? null,
+            album: (action.payload.album ?? "").trim().slice(0, MAX_GUESS_TEXT),
           };
           this.broadcastState();
           break;
@@ -1311,9 +1326,13 @@ export class HostSession {
             title: this.pendingGuessText.title,
             artist: this.pendingGuessText.artist,
             year: this.pendingGuessText.year,
+            lengthSec: this.pendingGuessText.lengthSec,
+            album: this.pendingGuessText.album,
             titleCorrect: this.pendingGuessResult.titleCorrect,
             artistCorrect: this.pendingGuessResult.artistCorrect,
             yearCorrect: this.pendingGuessResult.yearCorrect,
+            lengthCorrect: this.pendingGuessResult.lengthCorrect ?? null,
+            albumCorrect: this.pendingGuessResult.albumCorrect ?? null,
             tokens: part.guessTokens ?? 0,
           }
         : null;
@@ -1443,6 +1462,15 @@ export class HostSession {
     }
     if (guessRules.yearBonus && this.pendingGuessResult.yearCorrect === true) {
       this.noteToken(this.pendingGuessBy, 1, "guess-year");
+    }
+    if (
+      guessRules.lengthBonus &&
+      this.pendingGuessResult.lengthCorrect === true
+    ) {
+      this.noteToken(this.pendingGuessBy, 1, "guess-length");
+    }
+    if (guessRules.albumBonus && this.pendingGuessResult.albumCorrect === true) {
+      this.noteToken(this.pendingGuessBy, 1, "guess-album");
     }
     return reward;
   }

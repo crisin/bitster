@@ -46,6 +46,9 @@ export interface HostSnapshot {
     title: string;
     artist: string;
     year: number | null;
+    /** Absent in snapshots written before the bonus categories existed */
+    lengthSec?: number | null;
+    album?: string;
   } | null;
   gameStartedAt: number;
   roundStartedAt: number;

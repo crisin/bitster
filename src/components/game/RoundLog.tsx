@@ -85,13 +85,26 @@ export function roundEvents(round: StoredRound): LogEvent[] {
     if (guess.year !== null) {
       parts.push(`${guess.year} ${guess.yearCorrect ? "✓" : "✗"}`);
     }
+    // ?? null: rounds logged before the bonus categories carry no such fields
+    const lengthSec = guess.lengthSec ?? null;
+    if (lengthSec !== null) {
+      const m = Math.floor(lengthSec / 60);
+      const s = String(lengthSec % 60).padStart(2, "0");
+      parts.push(`${m}:${s} ${guess.lengthCorrect ? "✓" : "✗"}`);
+    }
+    if (guess.album) {
+      parts.push(`💿 ${guess.album} ${guess.albumCorrect ? "✓" : "✗"}`);
+    }
     const nailed = guess.titleCorrect && guess.artistCorrect;
     events.push({
       key: "guess",
       icon: nailed ? "💡" : "🤔",
       text: `${round.activePlayerName} guessed ${parts.join(" · ") || "nothing"}`,
-      tone: nailed || guess.yearCorrect ? "success" : "muted",
-      delta: deltaFor("guess-song", "guess-year"),
+      tone:
+        nailed || guess.yearCorrect || guess.lengthCorrect || guess.albumCorrect
+          ? "success"
+          : "muted",
+      delta: deltaFor("guess-song", "guess-year", "guess-length", "guess-album"),
     });
   }
 
@@ -158,7 +171,14 @@ export function roundEvents(round: StoredRound): LogEvent[] {
 
   // Anything the events above did not account for still gets shown — a token
   // that moved for a reason nobody rendered is exactly the interesting case
-  const shown = new Set(["guess-song", "guess-year", "skip", "buzz"]);
+  const shown = new Set([
+    "guess-song",
+    "guess-year",
+    "guess-length",
+    "guess-album",
+    "skip",
+    "buzz",
+  ]);
   for (const [i, token] of tokens.filter((t) => !shown.has(t.reason)).entries()) {
     events.push({
       key: `token-${i}`,

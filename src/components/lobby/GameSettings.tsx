@@ -5,6 +5,7 @@ import { describeRules, GAME_MODES, modeFor } from "@/game/modes";
 import type { GameRules, GuessRequirement } from "@/game/types";
 import {
   BUZZ_TIMER_OPTIONS,
+  LENGTH_TOLERANCE_OPTIONS,
   PLACEMENT_TIMER_OPTIONS,
   SKIP_COST_OPTIONS,
   START_TOKEN_OPTIONS,
@@ -198,6 +199,66 @@ export function GameSettings({ readOnly = false }: GameSettingsProps) {
                 }
               />
             ))}
+          </Row>
+
+          <Row
+            label="Song-length bonus"
+            hint={
+              rules.guess.lengthBonus
+                ? "Guess how long the song runs — type 3:45 or plain seconds."
+                : undefined
+            }
+          >
+            <Chip
+              label="Off"
+              selected={!rules.guess.lengthBonus}
+              onPress={() =>
+                patchRules({ guess: { ...rules.guess, lengthBonus: false } })
+              }
+            />
+            {LENGTH_TOLERANCE_OPTIONS.map((t) => (
+              <Chip
+                key={t}
+                label={`±${t}s`}
+                selected={
+                  rules.guess.lengthBonus &&
+                  rules.guess.lengthToleranceSec === t
+                }
+                onPress={() =>
+                  patchRules({
+                    guess: {
+                      ...rules.guess,
+                      lengthBonus: true,
+                      lengthToleranceSec: t,
+                    },
+                  })
+                }
+              />
+            ))}
+          </Row>
+
+          <Row
+            label="Album bonus"
+            hint={
+              rules.guess.albumBonus
+                ? "Name the album the song came out on — typos forgiven."
+                : undefined
+            }
+          >
+            <Chip
+              label="Off"
+              selected={!rules.guess.albumBonus}
+              onPress={() =>
+                patchRules({ guess: { ...rules.guess, albumBonus: false } })
+              }
+            />
+            <Chip
+              label="On"
+              selected={rules.guess.albumBonus}
+              onPress={() =>
+                patchRules({ guess: { ...rules.guess, albumBonus: true } })
+              }
+            />
           </Row>
 
           <Row label="Starting ★">

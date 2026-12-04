@@ -142,6 +142,112 @@ describe("validateAction", () => {
     });
   });
 
+  it("validates guess-song with the bonus-category fields", () => {
+    expect(
+      validateAction({
+        type: "guess-song",
+        payload: {
+          title: "Song",
+          artist: "Artist",
+          lengthSec: 225,
+          album: "Album",
+        },
+      }),
+    ).toEqual({
+      type: "guess-song",
+      payload: { title: "Song", artist: "Artist", lengthSec: 225, album: "Album" },
+    });
+    // The optional fields stay optional — an older client sends neither
+    expect(
+      validateAction({
+        type: "guess-song",
+        payload: { title: "Song", artist: "Artist" },
+      }),
+    ).toEqual({
+      type: "guess-song",
+      payload: { title: "Song", artist: "Artist" },
+    });
+    // Out-of-range or malformed bonus guesses reject the whole action
+    expect(
+      validateAction({
+        type: "guess-song",
+        payload: { title: "s", artist: "a", lengthSec: 0 },
+      }),
+    ).toBeNull();
+    expect(
+      validateAction({
+        type: "guess-song",
+        payload: { title: "s", artist: "a", lengthSec: 7201 },
+      }),
+    ).toBeNull();
+    expect(
+      validateAction({
+        type: "guess-song",
+        payload: { title: "s", artist: "a", lengthSec: 22.5 },
+      }),
+    ).toBeNull();
+    expect(
+      validateAction({
+        type: "guess-song",
+        payload: { title: "s", artist: "a", album: 42 },
+      }),
+    ).toBeNull();
+    expect(
+      validateAction({
+        type: "guess-song",
+        payload: { title: "s", artist: "a", album: "x".repeat(1001) },
+      }),
+    ).toBeNull();
+  });
+
+  it("validates the bonus-category rules in update-settings", () => {
+    const action = validateAction({
+      type: "update-settings",
+      payload: {
+        rules: {
+          buzz: { enabled: true, penalty: "none" },
+          guess: {
+            require: "both",
+            lengthBonus: true,
+            lengthToleranceSec: 5,
+            albumBonus: true,
+          },
+        },
+      },
+    });
+    expect(action?.type).toBe("update-settings");
+    if (action?.type !== "update-settings") return;
+    expect(action.payload.rules?.guess).toEqual({
+      ...DEFAULT_RULES.guess,
+      lengthBonus: true,
+      lengthToleranceSec: 5,
+      albumBonus: true,
+    });
+    // A tolerance beyond the cap is an attack or a bug, not a setting
+    expect(
+      validateAction({
+        type: "update-settings",
+        payload: {
+          rules: {
+            buzz: { enabled: true, penalty: "none" },
+            guess: { lengthToleranceSec: 500 },
+          },
+        },
+      }),
+    ).toBeNull();
+    expect(
+      validateAction({
+        type: "update-settings",
+        payload: {
+          rules: {
+            buzz: { enabled: true, penalty: "none" },
+            guess: { albumBonus: "yes" },
+          },
+        },
+      }),
+    ).toBeNull();
+  });
+
   it("validates update-settings structurally", () => {
     expect(
       validateAction({ type: "update-settings", payload: { winScore: 5 } }),
@@ -481,5 +587,165 @@ describe("round-log events on the wire", () => {
       reason: "buzz",
     }));
     expect(parseRoundRecord(roundWithEvents({ tokens }))).toBeNull();
+  });
+
+  it("accepts the bonus-category token reasons", () => {
+    const parsed = parseRoundRecord(
+      roundWithEvents({
+        tokens: [
+          { playerId: "p", playerName: "P", delta: 1, reason: "guess-length" },
+          { playerId: "p", playerName: "P", delta: 1, reason: "guess-album" },
+        ],
+      }),
+    );
+    expect(parsed?.tokens.map((t) => t.reason)).toEqual([
+      "guess-length",
+      "guess-album",
+    ]);
+  });
+
+  it("parses a guess with the bonus-category fields, and tolerates one without", () => {
+    const full = parseRoundRecord(
+      roundWithEvents({
+        guess: {
+          title: "Song",
+          artist: "Artist",
+          year: 1985,
+          lengthSec: 225,
+          album: "Album",
+          titleCorrect: true,
+          artistCorrect: true,
+          yearCorrect: true,
+          lengthCorrect: true,
+          albumCorrect: false,
+          tokens: 3,
+        },
+      }),
+    );
+    expect(full?.guess?.lengthSec).toBe(225);
+    expect(full?.guess?.album).toBe("Album");
+    expect(full?.guess?.lengthCorrect).toBe(true);
+    expect(full?.guess?.albumCorrect).toBe(false);
+
+    // A guess logged by a host from before the bonus categories
+    const old = parseRoundRecord(
+      roundWithEvents({
+        guess: {
+          title: "Song",
+          artist: "Artist",
+          year: null,
+          titleCorrect: true,
+          artistCorrect: false,
+          yearCorrect: null,
+          tokens: 0,
+        },
+      }),
+    );
+    expect(old?.guess?.lengthSec).toBeNull();
+    expect(old?.guess?.album).toBe("");
+    expect(old?.guess?.lengthCorrect).toBeNull();
+    expect(old?.guess?.albumCorrect).toBeNull();
+  });
+
+  it("rejects a malformed bonus-category guess", () => {
+    expect(
+      parseRoundRecord(
+        roundWithEvents({
+          guess: {
+            title: "Song",
+            artist: "Artist",
+            year: null,
+            lengthSec: "long",
+            titleCorrect: true,
+            artistCorrect: true,
+            yearCorrect: null,
+            tokens: 0,
+          },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      parseRoundRecord(
+        roundWithEvents({
+          guess: {
+            title: "Song",
+            artist: "Artist",
+            year: null,
+            titleCorrect: true,
+            artistCorrect: true,
+            yearCorrect: null,
+            albumCorrect: "maybe",
+            tokens: 0,
+          },
+        }),
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("guessResult on the wire", () => {
+  it("carries the bonus-category verdicts and typed values", () => {
+    const state = makeValidState();
+    const clean = validateGameState({
+      ...state,
+      guessResult: {
+        titleCorrect: true,
+        artistCorrect: false,
+        yearCorrect: null,
+        lengthCorrect: true,
+        albumCorrect: false,
+        lengthSec: 225,
+        album: "Album",
+      },
+    });
+    expect(clean?.guessResult).toEqual({
+      titleCorrect: true,
+      artistCorrect: false,
+      yearCorrect: null,
+      lengthCorrect: true,
+      albumCorrect: false,
+      lengthSec: 225,
+      album: "Album",
+    });
+  });
+
+  it("defaults the verdicts of an older host to null", () => {
+    const state = makeValidState();
+    const clean = validateGameState({
+      ...state,
+      guessResult: {
+        titleCorrect: true,
+        artistCorrect: true,
+        yearCorrect: true,
+      },
+    });
+    expect(clean?.guessResult?.lengthCorrect).toBeNull();
+    expect(clean?.guessResult?.albumCorrect).toBeNull();
+  });
+
+  it("rejects malformed bonus-category fields", () => {
+    const state = makeValidState();
+    expect(
+      validateGameState({
+        ...state,
+        guessResult: {
+          titleCorrect: true,
+          artistCorrect: true,
+          yearCorrect: null,
+          lengthCorrect: "yes",
+        },
+      }),
+    ).toBeNull();
+    expect(
+      validateGameState({
+        ...state,
+        guessResult: {
+          titleCorrect: true,
+          artistCorrect: true,
+          yearCorrect: null,
+          lengthSec: 1.5,
+        },
+      }),
+    ).toBeNull();
   });
 });

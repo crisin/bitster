@@ -34,6 +34,24 @@ describe("game modes", () => {
     expect(modeFor(tweaked)).toBeNull();
   });
 
+  it("falls out of every preset when a bonus category is switched on", () => {
+    const withLength = settingsFor("classic");
+    withLength.rules = {
+      ...withLength.rules,
+      guess: { ...withLength.rules.guess, lengthBonus: true },
+    };
+    expect(modeFor(withLength)).toBeNull();
+    expect(describeRules(withLength).join(" · ")).toMatch(/length ±10s/);
+
+    const withAlbum = settingsFor("party");
+    withAlbum.rules = {
+      ...withAlbum.rules,
+      guess: { ...withAlbum.rules.guess, albumBonus: true },
+    };
+    expect(modeFor(withAlbum)).toBeNull();
+    expect(describeRules(withAlbum).join(" · ")).toMatch(/album = \+1★/);
+  });
+
   it("keeps the default settings on a real mode", () => {
     // Otherwise a fresh room would open as "Custom", which reads like a bug
     expect(modeFor(DEFAULT_SETTINGS)).not.toBeNull();

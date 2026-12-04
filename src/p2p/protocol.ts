@@ -25,6 +25,8 @@ import type {
 import {
   DEFAULT_RULES,
   EMPTY_STATS,
+  MAX_GUESS_LENGTH_SEC,
+  MAX_LENGTH_TOLERANCE_SEC,
   MAX_RANDOM_POOL,
   MAX_ROUND_ENTRIES,
   MAX_SKIP_COST,
@@ -49,7 +51,16 @@ export type P2PAction =
   | { type: "buzz-place"; payload: { position: number } }
   | { type: "set-playlist"; payload: { playlistUrl: string } }
   | { type: "set-random-pool"; payload: { target: number } }
-  | { type: "guess-song"; payload: { title: string; artist: string; year?: number } }
+  | {
+      type: "guess-song";
+      payload: {
+        title: string;
+        artist: string;
+        year?: number;
+        lengthSec?: number;
+        album?: string;
+      };
+    }
   | { type: "skip-song" }
   | { type: "next-round" }
   | { type: "reveal-song" }
@@ -234,6 +245,23 @@ function parseRules(v: unknown): GameRules | null {
         return null;
       guess.yearTolerance = v.guess.yearTolerance;
     }
+    // Bonus categories — newer than the first protocol, default off/10s
+    if (v.guess.lengthBonus !== undefined) {
+      if (typeof v.guess.lengthBonus !== "boolean") return null;
+      guess.lengthBonus = v.guess.lengthBonus;
+    }
+    if (v.guess.lengthToleranceSec !== undefined) {
+      if (
+        !isNonNegativeInt(v.guess.lengthToleranceSec) ||
+        v.guess.lengthToleranceSec > MAX_LENGTH_TOLERANCE_SEC
+      )
+        return null;
+      guess.lengthToleranceSec = v.guess.lengthToleranceSec;
+    }
+    if (v.guess.albumBonus !== undefined) {
+      if (typeof v.guess.albumBonus !== "boolean") return null;
+      guess.albumBonus = v.guess.albumBonus;
+    }
   }
 
   const tokens = { ...DEFAULT_RULES.tokens };
@@ -330,6 +358,8 @@ const ROUND_OUTCOMES: readonly RoundOutcome[] = [
 const TOKEN_REASONS: readonly TokenReason[] = [
   "guess-song",
   "guess-year",
+  "guess-length",
+  "guess-album",
   "skip",
   "buzz",
 ];
@@ -344,31 +374,47 @@ function isIntOrNull(v: unknown): v is number | null {
   return v === null || isNonNegativeInt(v);
 }
 
+/** A verdict flag that may be absent (older host), null (not judged) or bool */
+function isBoolOrNullish(v: unknown): v is boolean | null | undefined {
+  return v === null || v === undefined || typeof v === "boolean";
+}
+
 function parseRoundGuess(v: unknown): RoundGuess | null {
   if (!isObject(v)) return null;
   if (typeof v.title !== "string" || typeof v.artist !== "string") return null;
   if (v.title.length > 1000 || v.artist.length > 1000) return null;
   if (v.year !== null && v.year !== undefined && !isFiniteInt(v.year))
     return null;
+  // Bonus-category fields are newer than the first round log — absent means an
+  // older host, which is age, not corruption
+  if (v.lengthSec !== null && v.lengthSec !== undefined && !isFiniteInt(v.lengthSec))
+    return null;
+  const album = v.album ?? "";
+  if (typeof album !== "string" || album.length > 1000) return null;
   if (
     typeof v.titleCorrect !== "boolean" ||
     typeof v.artistCorrect !== "boolean"
   )
     return null;
   if (
-    v.yearCorrect !== null &&
-    v.yearCorrect !== undefined &&
-    typeof v.yearCorrect !== "boolean"
+    !isBoolOrNullish(v.yearCorrect) ||
+    !isBoolOrNullish(v.lengthCorrect) ||
+    !isBoolOrNullish(v.albumCorrect)
   )
     return null;
+  // Max reward: song + year + length + album = 4
   if (!isNonNegativeInt(v.tokens) || v.tokens > 4) return null;
   return {
     title: v.title,
     artist: v.artist,
     year: typeof v.year === "number" ? v.year : null,
+    lengthSec: typeof v.lengthSec === "number" ? v.lengthSec : null,
+    album,
     titleCorrect: v.titleCorrect,
     artistCorrect: v.artistCorrect,
     yearCorrect: typeof v.yearCorrect === "boolean" ? v.yearCorrect : null,
+    lengthCorrect: typeof v.lengthCorrect === "boolean" ? v.lengthCorrect : null,
+    albumCorrect: typeof v.albumCorrect === "boolean" ? v.albumCorrect : null,
     tokens: v.tokens,
   };
 }
@@ -789,17 +835,27 @@ export function validateGameState(v: unknown): GameState | null {
       return null;
     }
     const rawYear = v.guessResult.yearCorrect;
-    if (rawYear !== undefined && rawYear !== null && typeof rawYear !== "boolean")
+    const rawLength = v.guessResult.lengthCorrect;
+    const rawAlbum = v.guessResult.albumCorrect;
+    if (
+      !isBoolOrNullish(rawYear) ||
+      !isBoolOrNullish(rawLength) ||
+      !isBoolOrNullish(rawAlbum)
+    )
       return null;
     guessResult = {
       titleCorrect: v.guessResult.titleCorrect,
       artistCorrect: v.guessResult.artistCorrect,
       yearCorrect: typeof rawYear === "boolean" ? rawYear : null,
+      lengthCorrect: typeof rawLength === "boolean" ? rawLength : null,
+      albumCorrect: typeof rawAlbum === "boolean" ? rawAlbum : null,
     };
     // Typed guess text — attached by newer hosts at the reveal only
     const gTitle = v.guessResult.title;
     const gArtist = v.guessResult.artist;
     const gYear = v.guessResult.year;
+    const gLength = v.guessResult.lengthSec;
+    const gAlbum = v.guessResult.album;
     if (gTitle !== undefined) {
       if (typeof gTitle !== "string" || gTitle.length > 1000) return null;
       guessResult.title = gTitle;
@@ -811,6 +867,14 @@ export function validateGameState(v: unknown): GameState | null {
     if (gYear !== undefined && gYear !== null) {
       if (!isFiniteInt(gYear)) return null;
       guessResult.year = gYear;
+    }
+    if (gLength !== undefined && gLength !== null) {
+      if (!isFiniteInt(gLength)) return null;
+      guessResult.lengthSec = gLength;
+    }
+    if (gAlbum !== undefined) {
+      if (typeof gAlbum !== "string" || gAlbum.length > 1000) return null;
+      guessResult.album = gAlbum;
     }
   }
 
@@ -906,17 +970,37 @@ export function validateAction(data: unknown): P2PAction | null {
         typeof p.artist !== "string"
       )
         return null;
-      // Optional exact-year bonus guess — sanity-bounded, not game-bounded
+      // Optional bonus guesses — sanity-bounded, not game-bounded
       if (
         p.year !== undefined &&
         (!isFiniteInt(p.year) || p.year < 1000 || p.year > 9999)
       )
         return null;
-      const payload: { title: string; artist: string; year?: number } = {
+      if (
+        p.lengthSec !== undefined &&
+        (!isFiniteInt(p.lengthSec) ||
+          p.lengthSec < 1 ||
+          p.lengthSec > MAX_GUESS_LENGTH_SEC)
+      )
+        return null;
+      if (
+        p.album !== undefined &&
+        (typeof p.album !== "string" || p.album.length > 1000)
+      )
+        return null;
+      const payload: {
+        title: string;
+        artist: string;
+        year?: number;
+        lengthSec?: number;
+        album?: string;
+      } = {
         title: p.title,
         artist: p.artist,
       };
       if (p.year !== undefined) payload.year = p.year as number;
+      if (p.lengthSec !== undefined) payload.lengthSec = p.lengthSec as number;
+      if (p.album !== undefined) payload.album = p.album as string;
       return { type: "guess-song", payload };
     }
 
