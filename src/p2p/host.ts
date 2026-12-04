@@ -1525,7 +1525,8 @@ export class HostSession {
           }
         : undefined,
     );
-    this.broadcastState(result);
+    // Timeout means nobody kept the card — say so, like every other reveal
+    this.broadcastState({ ...result, awardedTo: null });
   }
 
   private clearPlaceTimer(): void {
