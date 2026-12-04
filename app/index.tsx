@@ -256,10 +256,8 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        {/* The house birb: lives in the corner, gets fed with a tap */}
-        <View style={styles.birbPerch}>
-          <HomeBirb />
-        </View>
+        {/* The house birb: free-roams the whole screen, gets fed with a tap */}
+        <HomeBirb />
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -333,11 +331,6 @@ const useStyles = createThemedStyles((COLORS) =>
       color: COLORS.textSecondary,
       opacity: 0.7,
       textAlign: "center",
-    },
-    birbPerch: {
-      position: "absolute",
-      right: SPACE.xl,
-      bottom: SPACE.xl,
     },
   }),
 );

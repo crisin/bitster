@@ -10,7 +10,13 @@ export type BirbMood =
   | "sad"
   | "nervous"
   | "party"
-  | "eating";
+  | "eating"
+  // Free-roaming life: travel gaits and the little things birbs do between
+  | "hop"
+  | "flying"
+  | "sing"
+  | "preen"
+  | "sleepy";
 
 interface BirbProps {
   avatar: BirbAvatar;
@@ -66,16 +72,21 @@ export function Birb({ avatar, size, mood = "idle", animate = true }: BirbProps)
         useNativeDriver: NATIVE_DRIVER,
       });
 
-    // Every mood blinks — it's what makes the blob read as alive
-    start(
-      Animated.loop(
-        Animated.sequence([
-          Animated.delay(mood === "nervous" ? 900 : 2600),
-          timing(blink, 0.12, 70),
-          timing(blink, 1, 110),
-        ]),
-      ),
-    );
+    // Every mood blinks — it's what makes the blob read as alive. A sleepy
+    // birb keeps the lids low instead, which is the whole sleepy look.
+    if (mood === "sleepy") {
+      start(timing(blink, 0.3, 900));
+    } else {
+      start(
+        Animated.loop(
+          Animated.sequence([
+            Animated.delay(mood === "nervous" ? 900 : 2600),
+            timing(blink, 0.12, 70),
+            timing(blink, 1, 110),
+          ]),
+        ),
+      );
+    }
 
     const flapLoop = (duration: number) =>
       Animated.loop(
@@ -145,6 +156,54 @@ export function Birb({ avatar, size, mood = "idle", animate = true }: BirbProps)
               timing(squish, 1, 160),
               Animated.delay(240),
             ]),
+          ),
+        );
+        break;
+      case "hop":
+        // Travel gait: constant little hops, wings steadying each landing
+        start(hopLoop(size * 0.18, 50));
+        start(flapLoop(210));
+        break;
+      case "flying":
+        // Airborne: lifted off the feet, wings going hard
+        start(timing(hop, -size * 0.2, 180, Easing.out(Easing.quad)));
+        start(flapLoop(90));
+        start(
+          Animated.loop(
+            Animated.sequence([timing(bob, 1, 420), timing(bob, 0, 420)]),
+          ),
+        );
+        break;
+      case "sing":
+        // Beak to the sky, swaying to its own tune
+        start(
+          Animated.loop(
+            Animated.sequence([timing(tilt, 0.55, 360), timing(tilt, -0.55, 360)]),
+          ),
+        );
+        start(
+          Animated.loop(
+            Animated.sequence([timing(bob, 1, 360), timing(bob, 0, 360)]),
+          ),
+        );
+        break;
+      case "preen":
+        // Head buried in the wing, little grooming nibbles
+        start(timing(tilt, -0.9, 320));
+        start(
+          Animated.loop(
+            Animated.sequence([
+              timing(squish, 0.9, 260),
+              timing(squish, 0.98, 260),
+            ]),
+          ),
+        );
+        break;
+      case "sleepy":
+        start(timing(squish, 0.88, 900));
+        start(
+          Animated.loop(
+            Animated.sequence([timing(bob, 1, 3200), timing(bob, 0, 3200)]),
           ),
         );
         break;

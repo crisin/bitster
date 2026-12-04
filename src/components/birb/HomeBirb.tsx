@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Animated, Easing, Platform, StyleSheet, Text, View } from "react-native";
+import { useBirbLife } from "./useBirbLife";
 import { birbFor } from "@/birb/avatar";
 import {
   feedBirb,
@@ -63,37 +64,59 @@ export function HomeBirb() {
     peckTimer.current = setTimeout(() => setPecking(false), PECK_MS);
   }, [feed]);
 
+  // Free birb: wanders the whole home screen; feeding freezes it in place.
+  // Hooks run unconditionally — the early return below comes after them.
+  const hold: BirbMood | null = pecking ? "eating" : null;
+  const { mood, pos, facing } = useBirbLife({
+    size: BIRB_SIZE,
+    hold,
+    avoidCenterColumn: true,
+  });
+
   if (!enabled || !feed) return null;
 
   const satiety = satietyFor(feed.fullness);
-  const mood: BirbMood = pecking
-    ? "eating"
-    : satiety === "hungry"
-      ? "sad"
-      : satiety === "stuffed"
-        ? "happy"
-        : "idle";
 
   return (
-    <Pressable
-      onPress={handleFeed}
-      label={`Feed the birb — ${satiety}, fed ${feed.totalFeeds} times`}
-      // No focus ring: a pink box around the pet after every tap reads as a
-      // broken frame, not as a11y (the label stays)
-      focusRing={false}
-      style={styles.perch}
-    >
-      {crumbs.map((id) => (
-        <Crumb key={id} onDone={() => setCrumbs((c) => c.filter((x) => x !== id))} />
-      ))}
-      {hearts.map((id) => (
-        <Heart key={id} onDone={() => setHearts((h) => h.filter((x) => x !== id))} />
-      ))}
-      {satiety === "hungry" && !pecking && (
-        <Text style={styles.bubble}>🥺</Text>
-      )}
-      <Birb avatar={HOME_BIRB} size={BIRB_SIZE} mood={mood} />
-    </Pressable>
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+      <Animated.View
+        style={[
+          styles.roamer,
+          { transform: [{ translateX: pos.x }, { translateY: pos.y }] },
+        ]}
+        pointerEvents="box-none"
+      >
+        <Pressable
+          onPress={handleFeed}
+          label={`Feed the birb — ${satiety}, fed ${feed.totalFeeds} times`}
+          // No focus ring: a pink box around the pet after every tap reads as
+          // a broken frame, not as a11y (the label stays)
+          focusRing={false}
+          style={styles.perch}
+        >
+          {crumbs.map((id) => (
+            <Crumb
+              key={id}
+              onDone={() => setCrumbs((c) => c.filter((x) => x !== id))}
+            />
+          ))}
+          {hearts.map((id) => (
+            <Heart
+              key={id}
+              onDone={() => setHearts((h) => h.filter((x) => x !== id))}
+            />
+          ))}
+          {satiety === "hungry" && !pecking && (
+            <Text style={styles.bubble}>🥺</Text>
+          )}
+          {mood === "sing" && <Text style={styles.notes}>♪ ♫</Text>}
+          {mood === "sleepy" && <Text style={styles.notes}>💤</Text>}
+          <View style={{ transform: [{ scaleX: facing }] }}>
+            <Birb avatar={HOME_BIRB} size={BIRB_SIZE} mood={mood} />
+          </View>
+        </Pressable>
+      </Animated.View>
+    </View>
   );
 }
 
@@ -184,6 +207,18 @@ function Heart({ onDone }: { onDone: () => void }) {
 }
 
 const styles = StyleSheet.create({
+  roamer: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+  },
+  notes: {
+    position: "absolute",
+    top: -4,
+    left: 2,
+    fontSize: FONT.size.base,
+    zIndex: 2,
+  },
   perch: {
     alignItems: "center",
     justifyContent: "flex-end",
