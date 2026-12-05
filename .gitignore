@@ -24,3 +24,9 @@ android/
 
 # Build
 *.tsbuildinfo
+
+# Claude Code session worktrees
+.claude/worktrees/
+
+# Local feedback-board store (server data, never committed)
+data/

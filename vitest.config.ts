@@ -9,5 +9,7 @@ export default defineConfig({
   },
   test: {
     globals: true,
+    // Session worktrees carry a full copy of the repo incl. tests
+    exclude: ["**/node_modules/**", ".claude/**"],
   },
 });
