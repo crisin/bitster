@@ -20,6 +20,9 @@ import type {
   RoundReroll,
   RoundToken,
   Song,
+  SongSource,
+  PotContribution,
+  PotSummary,
   TokenReason,
 } from "@/game/types";
 import {
@@ -29,6 +32,10 @@ import {
   MAX_GUESS_LENGTH_SEC,
   MAX_LENGTH_TOLERANCE_SEC,
   MAX_PRESSURE_SECONDS,
+  MAX_POT_CONTRIBUTORS,
+  MAX_POT_LABELS_PER_PLAYER,
+  MAX_POT_LABEL_LENGTH,
+  MAX_POT_TRACKS_PER_PLAYER,
   MAX_RANDOM_POOL,
   MAX_ROUND_ENTRIES,
   MAX_SKIP_COST,
@@ -53,6 +60,11 @@ export type P2PAction =
   | { type: "buzz-place"; payload: { position: number } }
   | { type: "set-playlist"; payload: { playlistUrl: string } }
   | { type: "set-random-pool"; payload: { target: number } }
+  // Playlist pot: ANY player throws their own (locally resolved) tracks in,
+  // removes their pile again, and the host switches the room to pot mode
+  | { type: "contribute-pot"; payload: { label: string; tracks: Song[] } }
+  | { type: "clear-pot" }
+  | { type: "use-pot" }
   | {
       type: "guess-song";
       payload: {
@@ -380,6 +392,86 @@ function parsePlayedSongs(v: unknown): GameState["playedSongs"] | null {
       return null;
     if (!isNonNegativeInt(item.year)) return null;
     out.push({ name: item.name, artist: item.artist, year: item.year });
+  }
+  return out;
+}
+
+// -- Playlist pot --
+
+const SONG_SOURCES: readonly SongSource[] = [
+  "playlist",
+  "random",
+  "pot",
+  "demo",
+];
+
+function isSongSource(v: unknown): v is SongSource {
+  return (
+    typeof v === "string" && (SONG_SOURCES as readonly string[]).includes(v)
+  );
+}
+
+function parsePotLabels(v: unknown): string[] | null {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > MAX_POT_LABELS_PER_PLAYER) return null;
+  const labels: string[] = [];
+  for (const label of v) {
+    if (typeof label !== "string" || label.length > MAX_POT_LABEL_LENGTH)
+      return null;
+    labels.push(label);
+  }
+  return labels;
+}
+
+/**
+ * The pot as the BROADCAST shows it: counts and labels, never tracks. Absent
+ * means an older host, so `undefined` becomes `[]` — a present-but-broken
+ * value is rejected like everywhere else.
+ */
+function parsePotSummaries(v: unknown): PotSummary[] | null {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > MAX_POT_CONTRIBUTORS) return null;
+  const out: PotSummary[] = [];
+  for (const item of v) {
+    if (!isObject(item)) return null;
+    if (!isNonEmptyString(item.playerId)) return null;
+    if (typeof item.playerName !== "string") return null;
+    if (
+      !isNonNegativeInt(item.count) ||
+      item.count > MAX_POT_TRACKS_PER_PLAYER
+    )
+      return null;
+    const labels = parsePotLabels(item.labels);
+    if (!labels) return null;
+    out.push({
+      playerId: item.playerId,
+      playerName: item.playerName,
+      count: item.count,
+      labels,
+    });
+  }
+  return out;
+}
+
+/** The FULL pot, snapshot input only — like Room, never wire input from peers */
+function parsePotContributions(v: unknown): PotContribution[] | null {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > MAX_POT_CONTRIBUTORS) return null;
+  const out: PotContribution[] = [];
+  for (const item of v) {
+    if (!isObject(item)) return null;
+    if (!isNonEmptyString(item.playerId)) return null;
+    if (typeof item.playerName !== "string") return null;
+    const labels = parsePotLabels(item.labels);
+    if (!labels) return null;
+    const tracks = parseSongArray(item.tracks);
+    if (!tracks || tracks.length > MAX_POT_TRACKS_PER_PLAYER) return null;
+    out.push({
+      playerId: item.playerId,
+      playerName: item.playerName,
+      labels,
+      tracks,
+    });
   }
   return out;
 }
@@ -734,7 +826,8 @@ export function validateRoom(v: unknown): Room | null {
   const playedSongs = parseSongArray(v.playedSongs ?? []);
   const settings = parseSettings(v.settings);
   const rounds = parseRoundRecords(v.rounds);
-  if (!playlist || !playedSongs || !settings || !rounds) return null;
+  const pot = parsePotContributions(v.pot);
+  if (!playlist || !playedSongs || !settings || !rounds || !pot) return null;
 
   if (!isNonNegativeInt(v.currentPlayerIndex)) return null;
   if (!isNonNegativeInt(v.playlistTrackCount ?? 0)) return null;
@@ -791,14 +884,12 @@ export function validateRoom(v: unknown): Room | null {
     playedIndices,
     // Snapshots written before the random-pool feature carry no songSource —
     // derive it so an in-flight game survives the upgrade
-    songSource:
-      v.songSource === "playlist" ||
-      v.songSource === "random" ||
-      v.songSource === "demo"
-        ? v.songSource
-        : v.playlistId
-          ? "playlist"
-          : "demo",
+    songSource: isSongSource(v.songSource)
+      ? v.songSource
+      : v.playlistId
+        ? "playlist"
+        : "demo",
+    pot,
     rounds,
   };
 }
@@ -862,9 +953,21 @@ export function validateGameState(v: unknown): GameState | null {
   const failedTimelines = parseTimelines(v.failedTimelines ?? {});
   const settings = parseSettings(v.settings);
   const playedSongs = parsePlayedSongs(v.playedSongs);
-  if (!players || !timelines || !failedTimelines || !settings || !playedSongs) {
+  const pot = parsePotSummaries(v.pot);
+  if (
+    !players ||
+    !timelines ||
+    !failedTimelines ||
+    !settings ||
+    !playedSongs ||
+    !pot
+  ) {
     return null;
   }
+  // Older hosts don't send it; a present-but-unknown source is garbage
+  if (v.songSource !== undefined && v.songSource !== null && !isSongSource(v.songSource))
+    return null;
+  const songSource = isSongSource(v.songSource) ? v.songSource : null;
 
   let lastResult: PlacementResult | null = null;
   if (v.lastResult != null) {
@@ -946,6 +1049,8 @@ export function validateGameState(v: unknown): GameState | null {
     playlistImageUrl: (v.playlistImageUrl ?? null) as string | null,
     playlistUrl: (v.playlistUrl ?? null) as string | null,
     playlistTrackCount,
+    pot,
+    songSource,
     guessResult,
     hostNow,
     stateVersion,
@@ -1009,6 +1114,37 @@ export function validateAction(data: unknown): P2PAction | null {
       if (p.target < MIN_RANDOM_POOL || p.target > MAX_RANDOM_POOL) return null;
       return { type: "set-random-pool", payload: { target: p.target } };
     }
+
+    case "contribute-pot": {
+      // Wire input from ANY peer: every track runs through buildSong, and the
+      // batch is hard-capped — a hostile peer must not be able to grow the
+      // host's room state (and its persisted snapshot) without limit.
+      if (!isObject(p)) return null;
+      if (
+        typeof p.label !== "string" ||
+        p.label.length > MAX_POT_LABEL_LENGTH
+      )
+        return null;
+      if (
+        !Array.isArray(p.tracks) ||
+        p.tracks.length === 0 ||
+        p.tracks.length > MAX_POT_TRACKS_PER_PLAYER
+      )
+        return null;
+      const tracks: Song[] = [];
+      for (const item of p.tracks) {
+        const song = parseSong(item);
+        if (!song) return null;
+        tracks.push(song);
+      }
+      return { type: "contribute-pot", payload: { label: p.label, tracks } };
+    }
+
+    case "clear-pot":
+      return { type: "clear-pot" };
+
+    case "use-pot":
+      return { type: "use-pot" };
 
     case "guess-song": {
       if (

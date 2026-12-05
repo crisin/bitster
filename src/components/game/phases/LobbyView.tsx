@@ -13,6 +13,7 @@ import { Pressable } from "@/components/ui/Pressable";
 import { RoomCode } from "@/components/lobby/RoomCode";
 import { PlayerSlot } from "@/components/lobby/PlayerSlot";
 import { GameSettings } from "@/components/lobby/GameSettings";
+import { PotPanel } from "@/components/lobby/PotPanel";
 import { DeviceSelector } from "@/components/streaming/DeviceSelector";
 import { FONT, RADIUS, SPACE, LABEL_STYLE } from "@/utils/constants";
 import { createThemedStyles } from "@/theme/themedStyles";
@@ -26,7 +27,7 @@ interface LobbyViewProps {
 }
 
 type PlaylistCheck = "idle" | "checking" | "valid" | "invalid";
-type SourceMode = "link" | "random";
+type SourceMode = "link" | "random" | "pot";
 
 const CHECK_DEBOUNCE_MS = 700;
 
@@ -44,6 +45,7 @@ export function LobbyView({
   const playlistImageUrl = useGameStore((s) => s.playlistImageUrl);
   const playlistTrackCount = useGameStore((s) => s.playlistTrackCount);
   const probe = useStreamingStore((s) => s.playlistProbe);
+  const songSource = useGameStore((s) => s.songSource);
   const { isHost } = useCurrentPlayer();
 
   const [checkState, setCheckState] = useState<PlaylistCheck>("idle");
@@ -56,6 +58,22 @@ export function LobbyView({
       type: "set-random-pool",
       payload: { target: DEFAULT_RANDOM_POOL },
     });
+  };
+
+  // A reloaded host (or one that picked the pot on another render) lands on
+  // the right tab; switching AWAY resets the room's source (see handleTab).
+  useEffect(() => {
+    if (songSource === "pot") setSourceMode("pot");
+  }, [songSource]);
+
+  const handleTab = (mode: SourceMode) => {
+    setSourceMode(mode);
+    if (mode === "pot") {
+      dispatch({ type: "use-pot" });
+    } else if (songSource === "pot") {
+      // Leaving the pot tab: back to demo until a link checks out / dice roll
+      dispatch({ type: "set-playlist", payload: { playlistUrl: "" } });
+    }
   };
 
   const localPlayers = players.filter((p) => p.isLocal);
@@ -113,8 +131,11 @@ export function LobbyView({
     };
   }, [playlistUrl, isHost, sourceMode]);
 
+  // In pot mode the PotPanel IS the card — the generic one would only repeat it
   const showPlaylistCard =
-    playlistName != null && (!isHost || checkState === "valid" || checkState === "idle");
+    songSource !== "pot" &&
+    playlistName != null &&
+    (!isHost || checkState === "valid" || checkState === "idle");
 
   return (
     <View style={styles.container}>
@@ -179,7 +200,7 @@ export function LobbyView({
         <View style={styles.section}>
           <View style={styles.sourceRow}>
             <Pressable
-              onPress={() => setSourceMode("link")}
+              onPress={() => handleTab("link")}
               label="Use a playlist link"
               style={[
                 styles.sourceTab,
@@ -196,7 +217,7 @@ export function LobbyView({
               </Text>
             </Pressable>
             <Pressable
-              onPress={() => setSourceMode("random")}
+              onPress={() => handleTab("random")}
               label="Use random songs from your own playlists"
               style={[
                 styles.sourceTab,
@@ -212,9 +233,28 @@ export function LobbyView({
                 🎲 SURPRISE ME
               </Text>
             </Pressable>
+            <Pressable
+              onPress={() => handleTab("pot")}
+              label="Everyone throws playlists into a shared pot"
+              style={[
+                styles.sourceTab,
+                sourceMode === "pot" && styles.sourceTabActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.sourceTabText,
+                  sourceMode === "pot" && styles.sourceTabTextActive,
+                ]}
+              >
+                🍲 THE POT
+              </Text>
+            </Pressable>
           </View>
 
-          {sourceMode === "link" ? (
+          {sourceMode === "pot" ? (
+            <PotPanel />
+          ) : sourceMode === "link" ? (
             <>
               <Input
                 placeholder="Spotify playlist URL"
@@ -255,6 +295,13 @@ export function LobbyView({
               </Text>
             </>
           )}
+        </View>
+      )}
+
+      {/* Peers contribute too — that is the whole point of the pot */}
+      {!isHost && songSource === "pot" && (
+        <View style={styles.section}>
+          <PotPanel />
         </View>
       )}
 

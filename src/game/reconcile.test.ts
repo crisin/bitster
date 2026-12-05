@@ -35,6 +35,7 @@ function storeSlices(state: GameState) {
     settings: state.settings,
     guessResult: state.guessResult,
     lastResult: state.lastResult,
+    pot: state.pot,
   };
 }
 

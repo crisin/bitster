@@ -8,6 +8,8 @@ import {
 import type { GameRecap, GameState, GameStateMeta } from "@/game/types";
 import {
   DEFAULT_RULES,
+  MAX_POT_LABEL_LENGTH,
+  MAX_POT_TRACKS_PER_PLAYER,
   MAX_ROUND_ENTRIES,
   MAX_ROUNDS_PER_GAME,
 } from "@/game/types";
@@ -748,5 +750,128 @@ describe("guessResult on the wire", () => {
         },
       }),
     ).toBeNull();
+  });
+});
+
+// -- Playlist pot --
+
+function potTrack(id: string, year = 1999) {
+  return {
+    id,
+    uri: `spotify:track:${id}`,
+    name: `Song ${id}`,
+    artist: "Artist",
+    year,
+  };
+}
+
+describe("validateAction — contribute-pot", () => {
+  it("accepts a valid contribution and keeps the tracks", () => {
+    const action = validateAction({
+      type: "contribute-pot",
+      payload: { label: "Road Trip", tracks: [potTrack("a"), potTrack("b")] },
+    });
+    expect(action?.type).toBe("contribute-pot");
+    if (action?.type !== "contribute-pot") return;
+    expect(action.payload.label).toBe("Road Trip");
+    expect(action.payload.tracks.map((t) => t.id)).toEqual(["a", "b"]);
+  });
+
+  it("rejects a contribution with a single malformed track", () => {
+    expect(
+      validateAction({
+        type: "contribute-pot",
+        payload: {
+          label: "Bad",
+          tracks: [potTrack("ok"), { id: "broken", name: "no uri/year" }],
+        },
+      }),
+    ).toBeNull();
+  });
+
+  it("drops malformed OPTIONAL fields but keeps the track", () => {
+    const action = validateAction({
+      type: "contribute-pot",
+      payload: {
+        label: "Tolerant",
+        tracks: [{ ...potTrack("a"), popularity: 999 }],
+      },
+    });
+    expect(action?.type).toBe("contribute-pot");
+    if (action?.type !== "contribute-pot") return;
+    expect(action.payload.tracks[0].popularity).toBeUndefined();
+  });
+
+  it("caps the batch at MAX_POT_TRACKS_PER_PLAYER", () => {
+    const tracks = Array.from({ length: MAX_POT_TRACKS_PER_PLAYER + 1 }, (_, i) =>
+      potTrack(`t${i}`),
+    );
+    expect(
+      validateAction({ type: "contribute-pot", payload: { label: "x", tracks } }),
+    ).toBeNull();
+    expect(
+      validateAction({
+        type: "contribute-pot",
+        payload: { label: "x", tracks: tracks.slice(0, MAX_POT_TRACKS_PER_PLAYER) },
+      }),
+    ).not.toBeNull();
+  });
+
+  it("rejects an empty batch, a missing payload and an oversized label", () => {
+    expect(
+      validateAction({ type: "contribute-pot", payload: { label: "x", tracks: [] } }),
+    ).toBeNull();
+    expect(validateAction({ type: "contribute-pot" })).toBeNull();
+    expect(
+      validateAction({
+        type: "contribute-pot",
+        payload: { label: "x".repeat(MAX_POT_LABEL_LENGTH + 1), tracks: [potTrack("a")] },
+      }),
+    ).toBeNull();
+  });
+
+  it("accepts the payload-free pot actions", () => {
+    expect(validateAction({ type: "clear-pot" })).toEqual({ type: "clear-pot" });
+    expect(validateAction({ type: "use-pot" })).toEqual({ type: "use-pot" });
+  });
+});
+
+describe("validateGameState — pot summaries", () => {
+  it("tolerates an older host that sends no pot or songSource", () => {
+    const raw = makeValidState() as unknown as Record<string, unknown>;
+    delete raw.pot;
+    delete raw.songSource;
+    const state = validateGameState(raw);
+    expect(state).not.toBeNull();
+    expect(state?.pot).toEqual([]);
+    expect(state?.songSource).toBeNull();
+  });
+
+  it("carries pot summaries and songSource through", () => {
+    const raw = makeValidState();
+    raw.pot = [
+      { playerId: "p1", playerName: "Alice", count: 3, labels: ["Mix"] },
+    ];
+    raw.songSource = "pot";
+    const state = validateGameState(raw);
+    expect(state?.pot).toEqual(raw.pot);
+    expect(state?.songSource).toBe("pot");
+  });
+
+  it("rejects a pot summary with an impossible count and a garbage source", () => {
+    const withBadCount = makeValidState() as unknown as Record<string, unknown>;
+    withBadCount.pot = [
+      {
+        playerId: "p1",
+        playerName: "Alice",
+        count: MAX_POT_TRACKS_PER_PLAYER + 1,
+        labels: [],
+      },
+    ];
+    expect(validateGameState(withBadCount)).toBeNull();
+
+    const withBadSource = makeValidState() as unknown as Record<string, unknown>;
+    withBadSource.songSource = "warez";
+    expect(validateGameState(withBadSource)).toBeNull();
   });
 });

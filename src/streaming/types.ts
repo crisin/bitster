@@ -129,6 +129,17 @@ export interface StreamingLibrary {
    * silently skip their genre bonus question, they never break the game.
    */
   getArtistGenres?(artistId: string): Promise<string[]>;
+  /**
+   * Optional: resolve up to `max` playable tracks of ONE playlist in bulk.
+   * Powers the playlist pot: every player resolves their own playlists locally
+   * (since Feb 2026 the provider only serves contents to their owner) and
+   * ships the result to the host as plain tracks.
+   */
+  fetchPlaylistTracks?(
+    playlistId: string,
+    max: number,
+    signal?: AbortSignal,
+  ): Promise<Track[]>;
 }
 
 export interface StreamingProvider {

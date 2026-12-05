@@ -102,6 +102,7 @@ export function reconcileGameState(
     settings: GameState["settings"];
     guessResult: GameState["guessResult"];
     lastResult: GameState["lastResult"];
+    pot: GameState["pot"];
   },
   next: GameState,
 ): GameState {
@@ -121,5 +122,7 @@ export function reconcileGameState(
     settings: reconcileJson(prev.settings, next.settings),
     guessResult: reconcileJson(prev.guessResult, next.guessResult),
     lastResult: reconcileJson(prev.lastResult, next.lastResult),
+    // Bounded (32 contributors × 16 labels) — serialization is fine here too
+    pot: reconcileJson(prev.pot, next.pot),
   };
 }

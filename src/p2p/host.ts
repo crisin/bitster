@@ -1,4 +1,5 @@
 import * as logic from "@/game/logic";
+import { addPotTracks, mixPot, removePotContribution } from "@/game/pot";
 import { useGameStore } from "@/game/store";
 import type {
   GameStateMeta,
@@ -454,6 +455,16 @@ export class HostSession {
 
     this.room = logic.removePlayer(this.room, peerId);
 
+    // Leaving the LOBBY takes the pot pile along — the songs were theirs to
+    // offer. Mid-game the pile stays: the mixed pool already contains the
+    // songs, and the ownership checks still need to know whose they were.
+    if (this.room.phase === "lobby") {
+      this.room = {
+        ...this.room,
+        pot: removePotContribution(this.room.pot, peerId),
+      };
+    }
+
     if (wasBuzzer) {
       this.clearBuzzTimer();
       this.room = { ...this.room, buzzerId: null, buzzDeadline: null };
@@ -633,6 +644,33 @@ export class HostSession {
           this.gameStartedAt = Date.now();
           this.recapSent = false;
 
+          // A pot game plays the mixed contributions straight out of memory.
+          // Mixed at START so late contributions still count, and so a rematch
+          // reshuffles instead of replaying the same pool.
+          if (this.room.songSource === "pot") {
+            const pool = mixPot(this.room.pot);
+            if (pool.length === 0) {
+              this.sendError(
+                "The pot is empty — throw some playlists in first.",
+                fromPeerId,
+              );
+              return;
+            }
+            this.room = logic.startGame(
+              this.room,
+              pool,
+              this.room.playlistName ?? "🍲 Playlist Pot",
+            );
+            this.room = {
+              ...this.room,
+              songSource: "pot",
+              playlistTrackCount: pool.length,
+            };
+            const potPicked = await this.pickAndPlayNextSong();
+            if (!potPicked) this.finishNoSong();
+            this.broadcastState();
+            break;
+          }
           // A collected random pool is played straight out of memory — there
           // is no single playlist to walk by index.
           if (this.room.songSource === "random" && this.room.playlist.length) {
@@ -933,6 +971,15 @@ export class HostSession {
         case "bitster-buzz": {
           // Other players can bitster during bitster-window (before year is revealed)
           if (this.room.phase !== "bitster-window") return;
+          // Pot fairness: whoever contributed the song knows its year — a buzz
+          // from them would be a guaranteed steal, not a challenge.
+          if (this.songContributedBy(this.room.currentSong?.id, fromPeerId)) {
+            this.sendError(
+              "You threw this song into the pot yourself — no bitstering your own tune 😏",
+              fromPeerId,
+            );
+            return;
+          }
           const buzzed = logic.handleBuzz(this.room, fromPeerId);
           if (
             buzzed.buzzerId === fromPeerId &&
@@ -1101,6 +1148,66 @@ export class HostSession {
             this.poolBuilding = false;
             useP2PStore.getState().setHostTask(null);
           }
+          this.broadcastState();
+          break;
+        }
+
+        case "contribute-pot": {
+          // ANY seated player may contribute — that is the whole point. The
+          // payload is already validated and capped by validateAction; the
+          // per-player pile cap is enforced again in addPotTracks.
+          if (this.room.phase !== "lobby") {
+            this.sendError("The pot only takes songs in the lobby", fromPeerId);
+            return;
+          }
+          const contributor = this.room.players.find(
+            (p) => p.id === fromPeerId,
+          );
+          if (!contributor) return;
+          this.room = {
+            ...this.room,
+            pot: addPotTracks(
+              this.room.pot,
+              contributor.id,
+              contributor.name,
+              action.payload.label,
+              action.payload.tracks,
+            ),
+          };
+          logger.info(
+            "p2p",
+            `Pot: ${contributor.name} contributed ${action.payload.tracks.length} tracks ("${action.payload.label}")`,
+          );
+          this.broadcastState();
+          break;
+        }
+
+        case "clear-pot": {
+          // Players take back their OWN pile only — fromPeerId is the relay's
+          // authenticated sender, so nobody can clear somebody else's songs.
+          if (this.room.phase !== "lobby") return;
+          this.room = {
+            ...this.room,
+            pot: removePotContribution(this.room.pot, fromPeerId),
+          };
+          this.broadcastState();
+          break;
+        }
+
+        case "use-pot": {
+          // The host switches the room's song source to the shared pot
+          if (fromPeerId !== this.room.hostId) return;
+          if (this.room.phase !== "lobby") return;
+          this.room = {
+            ...this.room,
+            playlist: [],
+            playlistId: null,
+            playlistName: "🍲 Playlist Pot",
+            playlistImageUrl: null,
+            playlistUrl: null,
+            playlistTrackCount: 0,
+            songSource: "pot",
+          };
           this.broadcastState();
           break;
         }
@@ -1517,12 +1624,37 @@ export class HostSession {
   }
 
   /**
+   * Pot fairness: did THIS player put the song into the pot? Contributors have
+   * seen their own tracks — title, artist and year — so their contribution is
+   * an answer sheet. Used to steer picks away from own songs, to void the
+   * guess reward when an own song slipped through anyway, and to refuse a
+   * buzz on one's own tune.
+   */
+  private songContributedBy(
+    songId: string | undefined | null,
+    playerId: string | undefined | null,
+  ): boolean {
+    if (!songId || !playerId || this.room.songSource !== "pot") return false;
+    return this.room.pot.some(
+      (c) => c.playerId === playerId && c.tracks.some((t) => t.id === songId),
+    );
+  }
+
+  /**
    * Guess rewards (+1★ title+artist, +1★ exact year) are held back until the
    * reveal — awarding them at guess time would leak the verdict through the
    * broadcast token count.
    */
   private applyGuessReward(): number {
     if (!this.pendingGuessResult || !this.pendingGuessBy) return 0;
+    // Pot fairness fallback: when only own songs were left to pick, the round
+    // still happens — but "guessing" a song you contributed earns nothing.
+    if (
+      this.songContributedBy(this.room.currentSong?.id, this.pendingGuessBy)
+    ) {
+      logger.info("p2p", "Guess reward withheld — own pot contribution");
+      return 0;
+    }
     const guessRules = this.room.settings.rules.guess;
     const reward = logic.guessReward(this.pendingGuessResult, guessRules);
     this.room = logic.awardTokens(this.room, this.pendingGuessBy, reward);
@@ -1823,6 +1955,19 @@ export class HostSession {
           playedIndices: [...this.room.playedIndices, index],
         };
       }
+    } else if (this.room.songSource === "pot") {
+      // Pot fairness: never hand a player a song from their own contribution —
+      // they have seen its year. When ONLY own songs are left, fairness yields
+      // to finishing the game: one is picked anyway, and applyGuessReward
+      // withholds the guess tokens for it.
+      const activeId = logic.getCurrentPlayer(this.room)?.id ?? null;
+      const pick =
+        logic.pickRandomSong(this.room, (s) =>
+          this.songContributedBy(s.id, activeId),
+        ) ?? logic.pickRandomSong(this.room);
+      if (!pick) return false;
+      this.room = pick.room;
+      song = pick.song;
     } else {
       // Mock/fallback — use in-memory array
       const pick = logic.pickRandomSong(this.room);

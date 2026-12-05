@@ -1,5 +1,13 @@
 import { create } from "zustand";
-import type { GameState, GameSettings, Phase, Song, PlacementResult } from "./types";
+import type {
+  GameState,
+  GameSettings,
+  Phase,
+  Song,
+  SongSource,
+  PlacementResult,
+  PotSummary,
+} from "./types";
 import { DEFAULT_SETTINGS } from "./types";
 import { reconcileGameState } from "./reconcile";
 
@@ -24,6 +32,8 @@ interface GameStore {
   playlistImageUrl: string | null;
   playlistUrl: string | null;
   playlistTrackCount: number;
+  pot: PotSummary[];
+  songSource: SongSource | null;
   guessResult: GameState["guessResult"];
 
   setRoomCode: (code: string | null) => void;
@@ -52,6 +62,8 @@ const initialState = {
   playlistImageUrl: null as string | null,
   playlistUrl: null as string | null,
   playlistTrackCount: 0,
+  pot: [] as PotSummary[],
+  songSource: null as SongSource | null,
   guessResult: null as GameState["guessResult"],
 };
 
@@ -88,6 +100,8 @@ export const useGameStore = create<GameStore>((set) => ({
         playlistImageUrl: state.playlistImageUrl,
         playlistUrl: state.playlistUrl,
         playlistTrackCount: state.playlistTrackCount,
+        pot: state.pot,
+        songSource: state.songSource,
         guessResult: state.guessResult,
       };
     }),
