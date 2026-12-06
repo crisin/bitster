@@ -4,7 +4,7 @@
     "slug": "bitster",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/birbicon.png",
     "scheme": "bitster",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
@@ -26,7 +26,7 @@
     },
     "web": {
       "bundler": "metro",
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/partycon.gif"
     },
     "plugins": ["expo-router", "expo-secure-store", "expo-font"]
   }
